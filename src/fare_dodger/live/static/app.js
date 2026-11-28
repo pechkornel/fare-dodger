@@ -987,7 +987,7 @@ function showResult(s, m) {
   const score = `You ${m.score.you} : ${m.score.them} ${m.names.them}`;
   const roundWon = s.won;
   const last = m.history[m.history.length - 1];
-  const points = last ? ` This round: ${last.you}–${last.them}.` : "";
+  const points = last ? ` This round: ${last.you}:${last.them}.` : "";
   let text = (s.message ||
     (s.runners.total > 1
       ? `${s.runners.total - s.runners.caught} of ${s.runners.total} Dodgers got away.`
@@ -1025,7 +1025,7 @@ function showResult(s, m) {
     : `${s.clock} · ${s.stats.rides} rides · walked ${s.stats.walked_m} m`;
   $("history").innerHTML = m.history
     .map((r) => `<span class="dot ${r.won ? "won" : r.you === r.them ? "" : "lost"}" ` +
-      `title="${ROLE_LABEL[r.role]} · ${r.you}–${r.them}">` +
+      `title="${ROLE_LABEL[r.role]} · ${r.you}:${r.them}">` +
       `${r.role === "dodger" ? "🏃" : "🤠"}</span>`)
     .join("");
   $("overlay").hidden = false;
