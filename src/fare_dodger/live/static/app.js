@@ -915,6 +915,7 @@ function renderDanger(s) {
     (s.player.stamina >= 1 && !s.player.sprinting);
   $("stamina-bar").style.width = `${Math.round(s.player.stamina * 100)}%`;
   st.classList.toggle("low", s.player.stamina < 0.25);
+  touch?.stamina(s.player.stamina, s.player.sprinting, !st.hidden);
 }
 
 function shake() {
