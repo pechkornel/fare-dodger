@@ -6,44 +6,14 @@
 // getMap(), isPlaying(), selectedTrip(), selectTrip(trip), waitForTrip(trip) }.
 
 import { isMuted, toggleMute, unlock } from "./sound.js";
+import { DIRS, MOVE_KEYS, STICK_RADIUS, isTap, stickSector } from "./touch-core.js";
 
 const PHONE_PIXEL_RATIO = 1;
 const DESKTOP_PIXEL_RATIO_CAP = 1.5;   // same as MAX_PIXEL_RATIO in app.js
 
-// Joystick: the base is 120 px, so the radius is 60. Inside DEAD of it nothing moves.
-// Hysteresis: a direction sticks until the thumb is STICKY degrees past the sector edge,
-// and the dead zone is left at DEAD but only re-entered at DEAD_BACK.
-const STICK_RADIUS = 60;
-const DEAD = 0.25;
-const DEAD_BACK = 0.18;
-const SECTOR = 45;
-const STICKY = 6;
-// Eight directions, counted clockwise from "right" in screen space (y points down).
-const DIRS = [
-  ["right"], ["right", "down"], ["down"], ["down", "left"],
-  ["left"], ["left", "up"], ["up"], ["up", "right"],
-];
-const MOVE_KEYS = ["up", "down", "left", "right"];
-
 // Long press on the map (a ping for the team): hold this long, move less than this far.
 const HOLD_MS = 500;
 const HOLD_SLOP = 10;
-// A tap on a departure: the finger may move this far between down and up.
-const TAP_SLOP = 10;
-
-// Pure: the sector index (0..7) for a thumb offset, or -1 in the dead zone. `current` is the
-// sector held now (or -1), which gives the hysteresis.
-export function stickSector(dx, dy, current) {
-  const dist = Math.hypot(dx, dy) / STICK_RADIUS;
-  if (dist < (current >= 0 ? DEAD_BACK : DEAD)) return -1;
-  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;   // -180..180, 0 = right, 90 = down
-  if (current >= 0) {
-    let diff = Math.abs(angle - current * SECTOR) % 360;
-    if (diff > 180) diff = 360 - diff;
-    if (diff <= SECTOR / 2 + STICKY) return current;
-  }
-  return (Math.round(angle / SECTOR) + 8) % 8;
-}
 
 export function initTouch(ctx) {
   let active = false;
@@ -537,8 +507,7 @@ export function initTouch(ctx) {
     const down = press;
     press = null;
     if (!active || ev.type === "pointercancel") return;
-    if (Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > TAP_SLOP) return;
-    if (stop.scrollTop !== down.scroll) return;
+    if (!isTap(ev.clientX - down.x, ev.clientY - down.y, stop.scrollTop !== down.scroll)) return;
     const hit = rowAt(ev.clientX, ev.clientY);
     const row = hit?.closest(".dep");
     if (!row || !down.trip || row.dataset.trip !== down.trip) {
