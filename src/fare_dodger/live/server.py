@@ -517,10 +517,9 @@ def create_app(
                 now = clock()
                 room.ticks += 1
                 paused = solo_paused(room)
-                if paused:
-                    # Only the player's own grace (the solo grace) matters now: keep
-                    # the idle clock from running out before it does.
-                    room.last_input = now
+                # The idle clock runs on real input only (``handle``), never on a pause or a
+                # resume. A paused solo room therefore ends at the solo grace or at the idle
+                # limit, whichever comes first (with the defaults, 120 s against 600 s).
                 # Hiding still or riding a long way is playing too, so a match in progress
                 # gets longer: only an abandoned match goes that long without a key pressed.
                 playing = room.match is not None and room.match.winner is None

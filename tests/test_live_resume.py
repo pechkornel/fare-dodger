@@ -473,6 +473,48 @@ def test_an_away_host_stays_host_when_nobody_else_is_connected(world: World) -> 
         assert server_rooms(client)[welcome["code"]].host == welcome["pid"]
 
 
+def test_only_real_input_moves_the_idle_clock(world: World) -> None:
+    clock = Clock()
+    with app(world, clock, resume_solo_s=500.0, idle_s=1000.0) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "solo", "role": "dodger"})
+            welcome = ws.receive_json()
+            until(ws, "snapshot")
+            ws.send_json({"type": "use"})
+            ws.send_json({"type": "keys", "up": True})
+            settle(client)
+            room = server_rooms(client)[welcome["code"]]
+            typed = room.last_input
+        room_is_away(client, welcome["code"])
+        clock.advance(100.0)
+        settle(client)
+        assert room.last_input == typed  # a paused room is not "input"
+        with client.websocket_connect("/ws") as back:
+            resume(back, welcome)
+            assert back.receive_json()["type"] == "welcome"
+            until(back, "snapshot")
+            assert room.last_input == typed  # nor is a resume
+
+
+def test_the_idle_limit_still_closes_a_paused_solo_room_that_it_reaches_first(
+    world: World,
+) -> None:
+    clock = Clock()
+    # In a match the idle limit is five times idle_s: 50 s, before the 500 s solo grace.
+    with app(world, clock, resume_solo_s=500.0, idle_s=10.0) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "solo", "role": "dodger"})
+            welcome = ws.receive_json()
+            until(ws, "snapshot")
+        room_is_away(client, welcome["code"])
+        clock.advance(40.0)
+        settle(client)
+        assert health(client)["rooms"] == 1
+        clock.advance(11.0)
+        settle(client)
+        assert health(client)["rooms"] == 0
+
+
 def test_rooms_count_against_the_address_that_created_them(world: World) -> None:
     a = {"cf-connecting-ip": "203.0.113.7"}
     b = {"cf-connecting-ip": "198.51.100.9"}
