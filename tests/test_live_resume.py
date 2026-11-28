@@ -432,6 +432,47 @@ def test_welcome_says_how_long_the_seat_is_held(world: World) -> None:
                     assert again.receive_json()["grace_s"] == 33.0  # two players in a match
 
 
+def test_an_away_host_hands_the_room_to_a_connected_player_after_ten_seconds(
+    world: World,
+) -> None:
+    clock = Clock()
+    with (
+        app(world, clock, resume_s=1000.0, max_per_ip=9) as client,
+        client.websocket_connect("/ws") as host,
+        client.websocket_connect("/ws") as guest,
+    ):
+        host.send_json({"type": "create", "size": 1, "name": "Ann"})
+        welcome = host.receive_json()
+        guest.send_json({"type": "join", "code": welcome["code"], "name": "Bob"})
+        guest_pid = guest.receive_json()["pid"]
+        room = server_rooms(client)[welcome["code"]]
+        host.close()
+        room_is_away(client, welcome["code"], 1)
+        clock.advance(9.0)
+        settle(client)
+        assert room.host == welcome["pid"]  # not yet
+        clock.advance(2.0)
+        settle(client)
+        assert room.host == guest_pid
+        for _ in range(20):  # the lobby is sent again, now saying you are the host
+            if until(guest, "lobby")["host"]:
+                break
+        else:
+            pytest.fail("the new host was never told")
+
+
+def test_an_away_host_stays_host_when_nobody_else_is_connected(world: World) -> None:
+    clock = Clock()
+    with app(world, clock, resume_s=1000.0) as client:
+        with client.websocket_connect("/ws") as host:
+            host.send_json({"type": "create", "size": 1, "name": "Ann"})
+            welcome = host.receive_json()
+        room_is_away(client, welcome["code"])
+        clock.advance(60.0)
+        settle(client)
+        assert server_rooms(client)[welcome["code"]].host == welcome["pid"]
+
+
 def test_rooms_count_against_the_address_that_created_them(world: World) -> None:
     a = {"cf-connecting-ip": "203.0.113.7"}
     b = {"cf-connecting-ip": "198.51.100.9"}

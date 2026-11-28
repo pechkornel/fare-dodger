@@ -95,6 +95,8 @@ SIZES = (1, 2, 3)
 ROUNDS = (3, 6)
 CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"  # no I or O
 NAME_MAX = 16
+#: Seconds a host can be away before a connected player takes the host role.
+HOST_AWAY_S = 10.0
 #: WebSocket close code (and reason "replaced") for a socket that a resume took over.
 REPLACED_CODE = 4001
 
@@ -471,6 +473,22 @@ def create_app(
 
         background(room, load_then_begin())
 
+    def next_host(room: Room) -> str:
+        """A connected human first, else whoever is there."""
+        online = [m.pid for m in room.members.values() if m.online]
+        return online[0] if online else next(iter(room.members))
+
+    def hand_over_host(room: Room, now: float) -> None:
+        """A host away for ``HOST_AWAY_S`` hands the room to a connected human, if any."""
+        host = room.members.get(room.host)
+        if host is None or host.away_since is None or now - host.away_since <= HOST_AWAY_S:
+            return
+        for m in room.members.values():
+            if m.online:
+                room.host = m.pid
+                room.lobby_dirty = True
+                return
+
     def leave(room: Room, pid: str) -> None:
         room.members.pop(pid, None)
         if room.match is not None:
@@ -478,7 +496,7 @@ def create_app(
             if pid in room.match.game.humans:
                 room.match.game.make_bot(pid)  # and in this one
         if room.host == pid and room.members:
-            room.host = next(iter(room.members))
+            room.host = next_host(room)
         room.lobby_dirty = True
         if not room.members:
             close(room)
@@ -520,6 +538,7 @@ def create_app(
                 drop_away(room, now)
                 if room.code not in rooms:
                     return
+                hand_over_host(room, now)
                 if match is None:
                     if room.lobby_dirty:
                         room.lobby_dirty = False
