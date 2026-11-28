@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import time
 from collections.abc import Callable
 from typing import Any, cast
@@ -391,6 +392,21 @@ def test_a_replaced_socket_is_closed_with_4001_replaced(world: World) -> None:
                     old.receive_json()
             assert closed.value.code == 4001
             assert closed.value.reason == "replaced"
+
+
+def test_a_leave_on_a_replaced_socket_does_not_drop_the_player(world: World) -> None:
+    with app(world) as client, client.websocket_connect("/ws") as old:
+        old.send_json({"type": "create", "size": 1, "name": "Ann"})
+        welcome = old.receive_json()
+        with client.websocket_connect("/ws") as new:
+            resume(new, welcome)
+            assert new.receive_json()["type"] == "welcome"
+            with contextlib.suppress(Exception):
+                old.send_json({"type": "leave"})
+            settle(client)  # the room loop ran after the leave was sent
+            assert health(client) == {"ok": True, "rooms": 1, "players": 1}
+            room = next(iter(server_rooms(client).values()))
+            assert room.members[welcome["pid"]].away_since is None
 
 
 def test_rooms_count_against_the_address_that_created_them(world: World) -> None:

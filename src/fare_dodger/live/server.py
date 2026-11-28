@@ -695,6 +695,8 @@ def create_app(
             room.lobby_dirty = True
             while room.members.get(pid) is member:
                 msg = await ws.receive_json()
+                if member.ws is not ws:
+                    break  # a resume took the seat: this socket speaks for nobody now
                 if not isinstance(msg, dict) or room.code not in rooms:
                     continue
                 if msg.get("type") == "leave":
