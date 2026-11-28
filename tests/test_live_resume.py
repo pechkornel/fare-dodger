@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from fare_dodger.config import LiveConfig, NetworkConfig
+from fare_dodger.live.game import Keys
 from fare_dodger.live.match import District
 from fare_dodger.live.server import Limits, create_app
 from fare_dodger.live.world import World
@@ -534,6 +535,47 @@ def test_overlong_codes_and_tokens_are_refused(world: World) -> None:
                 bye.receive_json()  # ignored: no left, no error
         settle(client)
         assert health(client) == {"ok": True, "rooms": 1, "players": 1}
+
+
+def test_an_away_player_stands_still_in_multiplayer(world: World) -> None:
+    clock = Clock()
+    with (
+        app(world, clock, resume_s=1000.0, max_per_ip=9) as client,
+        client.websocket_connect("/ws") as host,
+        client.websocket_connect("/ws") as guest,
+    ):
+        host.send_json({"type": "create", "size": 1, "name": "Ann"})
+        welcome = host.receive_json()
+        guest.send_json({"type": "join", "code": welcome["code"], "name": "Bob"})
+        guest_pid = guest.receive_json()["pid"]
+        host.send_json({"type": "start"})
+        until(guest, "snapshot")
+        guest.send_json({"type": "keys", "up": True, "left": True})
+        game = server_rooms(client)[welcome["code"]].match.game
+        wait_for(lambda: game.humans[guest_pid].keys.up)  # the server has the keys
+        guest.close()
+        room_is_away(client, welcome["code"], 1)
+        assert game.humans[guest_pid].keys == Keys()
+        assert not game.humans[welcome["pid"]].keys.up  # the other player is untouched
+
+
+def test_a_paused_solo_game_shifts_its_countdown_and_round_break(world: World) -> None:
+    clock = Clock()
+    with app(world, clock, resume_solo_s=1000.0, idle_s=1000.0) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "solo", "role": "dodger"})
+            welcome = ws.receive_json()
+            until(ws, "snapshot")
+            room = server_rooms(client)[welcome["code"]]
+            # Not touched by the loop until a round is recorded, so safe to set from here.
+            room.round_over_at = 5000.0
+            frozen_until = room.frozen_until
+        room_is_away(client, welcome["code"])
+        settle(client)
+        clock.advance(30.0)
+        settle(client)
+        assert room.frozen_until == frozen_until + 30.0
+        assert room.round_over_at == 5030.0
 
 
 def test_rooms_count_against_the_address_that_created_them(world: World) -> None:

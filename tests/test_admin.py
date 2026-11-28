@@ -102,5 +102,22 @@ def test_admin_sees_and_closes_games(world: World, tmp_path: Path) -> None:
         assert client.post("/api/admin/rooms/ZZZZ/close", headers=AUTH).status_code == 404
 
 
+def test_admin_shows_an_away_player_as_away(world: World, tmp_path: Path) -> None:
+    with app(world, tmp_path) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "create", "size": 1, "name": "Ann"})
+            until(ws, "lobby")
+            player = client.get("/api/admin/status", headers=AUTH).json()["rooms"][0]["players"]
+            assert player == [{"name": "Ann", "team": player[0]["team"], "away": False}]
+        rooms: dict[str, Any] = client.app.state.rooms  # type: ignore[attr-defined]
+        deadline = time.monotonic() + 5.0  # an "eventually" wait: the server sees the close
+        while time.monotonic() < deadline:
+            if all(m.away_since is not None for r in rooms.values() for m in r.members.values()):
+                break
+            time.sleep(0.02)
+        listed = client.get("/api/admin/status", headers=AUTH).json()["rooms"][0]["players"]
+        assert [p["away"] for p in listed] == [True]
+
+
 def test_memory_is_reported() -> None:
     assert memory_mib() > 0 or sys.platform == "win32"
