@@ -2,7 +2,10 @@
 // pointers and calls enable() and disable() as the media query changes, so a desktop never
 // runs any of it. Touch features (joystick, sprint, buttons, long press) hook in here.
 //
-// ctx, from app.js: { keys, sendKeys, send, setFollow, zoomBy, getMap(), isPlaying() }.
+// ctx, from app.js: { keys, sendKeys, send, setFollow, isFollowing(), leaveMatch, zoomBy,
+// getMap(), isPlaying() }.
+
+import { isMuted, toggleMute, unlock } from "./sound.js";
 
 const PHONE_PIXEL_RATIO = 1;
 const DESKTOP_PIXEL_RATIO_CAP = 1.5;   // same as MAX_PIXEL_RATIO in app.js
@@ -21,6 +24,10 @@ const DIRS = [
   ["left"], ["left", "up"], ["up"], ["up", "right"],
 ];
 const MOVE_KEYS = ["up", "down", "left", "right"];
+
+// Long press on the map (a ping for the team): hold this long, move less than this far.
+const HOLD_MS = 500;
+const HOLD_SLOP = 10;
 
 // Pure: the sector index (0..7) for a thumb offset, or -1 in the dead zone. `current` is the
 // sector held now (or -1), which gives the hysteresis.
@@ -53,6 +60,12 @@ export function initTouch(ctx) {
   function sync() {
     const map = ctx.getMap();
     if (!map) return;
+    if (map !== boundMap) {
+      boundMap = map;
+      map.on("rotate", showBearing);
+      bindLongPress(map);
+    }
+    showBearing();
     if (active) {
       map.touchZoomRotate.enable({ around: "center" });   // pinch zooms around you
       map.setPixelRatio(PHONE_PIXEL_RATIO);
@@ -214,6 +227,152 @@ export function initTouch(ctx) {
     sprint.classList.toggle("running", !!sprinting);
   }
 
+  // --- top-right cluster, context buttons, long press -----------------------------------
+  // All built here, so a desktop never has them. CSS shows them only on body.touch.playing.
+
+  const icons = {};          // the button elements by name, built on first enable()
+  let boundMap = null;       // the map the compass and long press listen to
+  let needle = null;
+  const wanted = { ticket: null, coffee: null };
+
+  function button(cls, label, parent) {
+    const b = el("button", cls, parent);
+    b.type = "button";
+    b.setAttribute("aria-label", label);
+    b.addEventListener("contextmenu", (ev) => ev.preventDefault());
+    return b;
+  }
+
+  function buildButtons() {
+    const cluster = el("div", "touch-cluster", document.body);
+    const menu = button("tb-btn", "Menu", cluster);
+    menu.textContent = "\u2630";
+    menu.addEventListener("click", () => ctx.leaveMatch());
+
+    const sound = button("tb-btn", "Sound", cluster);
+    const showSound = () => {
+      sound.textContent = isMuted() ? "\u{1F507}" : "\u{1F50A}";
+      sound.setAttribute("aria-pressed", String(!isMuted()));
+    };
+    sound.addEventListener("click", () => { unlock(); toggleMute(); showSound(); });
+
+    const compass = button("tb-btn compass", "North up", cluster);
+    compass.innerHTML =
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 17 13H7Z" fill="#e03131"/>' +
+      '<path d="M12 22 17 11H7Z" fill="#7a6a58"/></svg>';
+    needle = compass.firstChild;
+    compass.addEventListener("click", () => {
+      const map = ctx.getMap();
+      if (!map) return;
+      map.setBearing(0);
+      ctx.sendKeys();
+    });
+
+    let full = null;
+    if (document.fullscreenEnabled) {
+      full = button("tb-btn", "Fullscreen", cluster);
+      const showFull = () => {
+        const on = !!document.fullscreenElement;
+        full.textContent = on ? "\u2715" : "\u26f6";
+        full.setAttribute("aria-label", on ? "Leave fullscreen" : "Fullscreen");
+      };
+      full.addEventListener("click", () => {
+        if (document.fullscreenElement) document.exitFullscreen?.();
+        else document.documentElement.requestFullscreen?.().catch(() => {});
+      });
+      document.addEventListener("fullscreenchange", showFull);
+      showFull();
+    }
+    showSound();
+
+    // Ticket and coffee, next to the ride toggle. They show only where they apply.
+    const ticket = button("ctx-btn ticket", "Buy a ticket", document.body);
+    const coffee = button("ctx-btn coffee", "Buy a coffee", document.body);
+    for (const [btn, type, face] of [[ticket, "ticket", "\u{1F3AB}"], [coffee, "coffee", "\u2615"]]) {
+      el("span", "ctx-icon", btn).textContent = face;
+      el("span", "ctx-price", btn);
+      btn.hidden = true;
+      btn.addEventListener("click", () => ctx.send({ type }));
+    }
+    Object.assign(icons, { cluster, sound, compass, full, ticket, coffee, showSound });
+    context(wanted);
+  }
+
+  // app.js calls this on every snapshot: the price when a button applies, else null.
+  function context({ ticket = null, coffee = null }) {
+    wanted.ticket = ticket;
+    wanted.coffee = coffee;
+    if (!icons.ticket) return;
+    for (const [name, price] of [["ticket", ticket], ["coffee", coffee]]) {
+      const btn = icons[name];
+      btn.hidden = price == null;
+      if (price != null) btn.lastChild.textContent = `${price} Ft`;
+    }
+    icons.showSound();
+  }
+
+  function showBearing() {
+    if (needle && boundMap) needle.style.transform = `rotate(${-boundMap.getBearing()}deg)`;
+  }
+
+  // Long press: a ring fills at the finger, then {mark} goes out at that point. Fingers on
+  // the map only count (a thumb on the stick is a different element). Moving, a second
+  // finger or letting go cancels.
+  function bindLongPress(map) {
+    const box = map.getContainer();
+    const ring = el("div", "hold-ring", document.body);
+    const fingers = new Set();
+    let press = null;   // { id, x, y, timer, wasFollowing }
+
+    function cancel() {
+      if (!press) return;
+      clearTimeout(press.timer);
+      press = null;
+      ring.classList.remove("on");
+    }
+
+    function fire() {
+      const { x, y, wasFollowing } = press;
+      cancel();
+      if (!ctx.isPlaying()) return;
+      const r = box.getBoundingClientRect();
+      const at = map.unproject([x - r.left, y - r.top]);
+      ctx.send({ type: "mark", pos: [at.lat, at.lng] });
+      navigator.vibrate?.(15);
+      // Small jitter (under the slop) can still start a map pan: it was a press, so keep
+      // following if we were.
+      if (wasFollowing && !ctx.isFollowing()) ctx.setFollow(true);
+    }
+
+    box.addEventListener("pointerdown", (ev) => {
+      if (!active || ev.pointerType !== "touch") return;
+      fingers.add(ev.pointerId);
+      if (fingers.size > 1 || !ctx.isPlaying()) { cancel(); return; }
+      ring.style.left = `${ev.clientX}px`;
+      ring.style.top = `${ev.clientY}px`;
+      ring.classList.remove("on");
+      void ring.offsetWidth;   // restart the animation
+      ring.classList.add("on");
+      press = {
+        id: ev.pointerId, x: ev.clientX, y: ev.clientY, wasFollowing: ctx.isFollowing(),
+        timer: setTimeout(fire, HOLD_MS),
+      };
+    });
+    box.addEventListener("pointermove", (ev) => {
+      if (press && ev.pointerId === press.id &&
+          Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > HOLD_SLOP) cancel();
+    });
+    const lift = (ev) => {
+      fingers.delete(ev.pointerId);
+      if (press && ev.pointerId === press.id) cancel();
+    };
+    for (const type of ["pointerup", "pointercancel"]) {
+      box.addEventListener(type, lift);
+      window.addEventListener(type, lift);
+    }
+    releaseHooks.push(() => { fingers.clear(); cancel(); });
+  }
+
   // --- page: no zoom, no scroll, let go of everything when the page goes away -----------
 
   // Safari ignores touch-action for pinches: stop its page zoom during a match.
@@ -230,7 +389,7 @@ export function initTouch(ctx) {
   function enable() {
     if (active) return;
     active = true;
-    if (!controls) buildControls();
+    if (!controls) { buildControls(); buildButtons(); }
     document.addEventListener("gesturestart", onGesture);
     document.addEventListener("gesturechange", onGesture);
     document.addEventListener("visibilitychange", onVisibility);
@@ -256,7 +415,7 @@ export function initTouch(ctx) {
   }
 
   return {
-    enable, disable, sync, updatePadding, padTop, padBottom, releaseAll, stamina,
+    enable, disable, sync, updatePadding, padTop, padBottom, releaseAll, stamina, context,
     onRelease: (hook) => releaseHooks.push(hook),
     isActive: () => active,
     // The map padding while touch is on, else null (desktop keeps its fixed numbers).

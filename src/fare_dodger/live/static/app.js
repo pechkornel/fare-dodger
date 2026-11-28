@@ -60,15 +60,21 @@ const markers = { vehicles: new Map(), hunters: [], player: null, dodger: null }
 // keyboard and a trackpad switches back through the media query's change event.
 const coarse = window.matchMedia("(pointer: coarse)");
 const touchContext = {
-  keys, sendKeys, send, setFollow, zoomBy,
+  keys, sendKeys, send, setFollow, zoomBy, leaveMatch,
+  isFollowing: () => follow,
   getMap: () => map,
   isPlaying: () => document.body.classList.contains("playing"),
 };
 let touch = null;        // the touch.js API once it is loaded
 let touchLoading = null;
 
+// Button text from one place: the desktop string keeps its key names, touch drops them.
+const label = (desktop, touchText) =>
+  document.body.classList.contains("touch") ? touchText : desktop;
+
 async function applyPointer() {
   document.body.classList.toggle("touch", coarse.matches);
+  $("follow").textContent = label("Follow me (F)", "Follow me");
   if (coarse.matches) {
     touchLoading ??= import("./touch.js").then((m) => { touch = m.initTouch(touchContext); });
     await touchLoading;
@@ -153,6 +159,12 @@ function enterGame() {
     document.body.classList.remove("in-menu");
     document.body.classList.add("playing");
   }
+}
+
+// Esc and the touch menu button: ask first, unless the match is already decided.
+function leaveMatch() {
+  if (match && match.winner) quitToMenu();
+  else if (confirm("Leave the match and go back to the main menu?")) quitToMenu();
 }
 
 function quitToMenu() {
@@ -575,7 +587,8 @@ function render(s) {
   } else if (match.round_over && s.room && s.room.next_round_in !== null && !s.room.host) {
     $("again").textContent = `Next round in ${Math.ceil(s.room.next_round_in)}…`;
   } else if (match.round_over && s.room && s.room.next_round_in !== null) {
-    $("again").textContent = `Next round in ${Math.ceil(s.room.next_round_in)} · Enter: now`;
+    $("again").textContent = label(`Next round in ${Math.ceil(s.room.next_round_in)} · Enter: now`,
+        `Next round in ${Math.ceil(s.room.next_round_in)} · tap: now`);
   }
   if (!match.round_over) { $("overlay").hidden = true; shownRound = null; }
 }
@@ -818,6 +831,12 @@ function renderHud(s) {
       `<div class="muted">Runs you almost bus-fast for ` +
       `${mmss(world.coffee_boost_s / world.time_scale)}.</div>`
     : "");
+  // The touch buttons for T and C: the same conditions as the chips below.
+  touch?.context({
+    ticket: s.stop && s.wallet && s.status === "running" ? world.ticket_price_ft : null,
+    coffee: coffee.cafe && coffee.brewing_s == null && s.status === "running"
+      ? world.coffee_price_ft : null,
+  });
   shownDepartures = s.stop ? s.stop.departures : [];
   if (!s.stop) { $("stop").innerHTML = cafe; return; }
   const rows = s.stop.departures.map((d, i) =>
@@ -981,7 +1000,7 @@ function showResult(s, m) {
     $("result-emoji").textContent = won ? "🏆" : "💀";
     $("result-title").textContent = won ? "Match won!" : "Match lost!";
     $("result-text").textContent = `${text} Final score: ${score}.`;
-    $("again").textContent = host ? "Back to the lobby (R)" : "Waiting for the host…";
+    $("again").textContent = host ? label("Back to the lobby (R)", "Back to the lobby") : "Waiting for the host…";
     $("again").disabled = !host;
     $("again").dataset.action = "restart";
     $("to-menu").hidden = false;
@@ -995,7 +1014,7 @@ function showResult(s, m) {
       text += ` ${why}You switch sides: next round you are the ${ROLE_LABEL[m.next_role]}.`;
     }
     $("result-text").textContent = `${text} ${score}.`;
-    $("again").textContent = host ? "Next round now (Enter)" : "Next round soon…";
+    $("again").textContent = host ? label("Next round now (Enter)", "Next round now") : "Next round soon…";
     $("again").disabled = !host;
     $("again").dataset.action = "next";
     $("to-menu").hidden = true;
@@ -1042,8 +1061,7 @@ window.addEventListener("keydown", (ev) => {
   if (ev.repeat) return;
   if (ev.code === "KeyM") { toast("info", toggleMute() ? "🔇 Sound off (M)" : "🔊 Sound on (M)"); return; }
   if (ev.code === "Escape") {
-    if (match && match.winner) quitToMenu();
-    else if (confirm("Leave the match and go back to the main menu?")) quitToMenu();
+    leaveMatch();
     return;
   }
   if (ev.code === "Enter" || ev.code === "NumpadEnter") { ev.preventDefault(); nextRound(); }
@@ -1177,7 +1195,8 @@ function renderToggle(s) {
   } else if (s.stop && s.stop.departures.length && s.player.state === "walk") {
     state = ""; title = "GET ON";
     const d = s.stop.departures[0];
-    detail = `${d.route} → ${d.headsign} · tap or E`;
+    detail = label(`${d.route} → ${d.headsign} · tap or E`,
+      `${d.route} → ${d.headsign} · tap`);
   }
   el.hidden = state === null || s.status !== "running";
   if (el.hidden) return;

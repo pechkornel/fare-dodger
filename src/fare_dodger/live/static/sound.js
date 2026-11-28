@@ -19,6 +19,8 @@ export function unlock() {
   if (ctx.state === "suspended") ctx.resume();
 }
 
+export const isMuted = () => muted;
+
 export function toggleMute() {
   muted = !muted;
   try { localStorage.setItem("fare-dodger-muted", muted ? "1" : "0"); } catch { /* */ }

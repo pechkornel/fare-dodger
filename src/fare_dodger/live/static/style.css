@@ -441,3 +441,68 @@ body.touch.playing .joy-base.on { display: block; }
     conic-gradient(var(--danger) calc(var(--stamina) * 1%), rgba(43, 33, 24, 0.2) 0);
 }
 .sprint-btn.held { transform: scale(0.94); filter: brightness(0.92); }
+
+/* --- touch buttons (built by touch.js, shown only while playing) ------------------------ */
+.touch-cluster, .ctx-btn, .hold-ring { display: none; }
+body.touch.playing .touch-cluster { display: flex; }
+body.touch.playing .ctx-btn:not([hidden]) { display: flex; }
+/* A column down the right edge. The minimap steps left of it (task 6 lays the HUD out). */
+.touch-cluster {
+  position: fixed; z-index: 1100; flex-direction: column; gap: 8px;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+}
+body.touch #minimap { right: calc(72px + env(safe-area-inset-right, 0px)); }
+.tb-btn, .ctx-btn {
+  border: 3px solid var(--ink); background: var(--paper); color: var(--ink); padding: 0;
+  font: inherit; box-shadow: 3px 3px 0 var(--ink); touch-action: manipulation;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.tb-btn {
+  width: 48px; height: 48px; border-radius: 14px; font-size: 22px; line-height: 1;
+  display: grid; place-items: center;
+}
+.tb-btn svg { width: 28px; height: 28px; pointer-events: none; }
+.tb-btn:active, .ctx-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+/* Ticket and coffee: left of the sprint button, stacked, clear of the joystick zone. */
+.ctx-btn {
+  position: fixed; z-index: 1100; width: 68px; height: 60px; border-radius: 16px;
+  flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  right: calc(92px + env(safe-area-inset-right, 0px));
+}
+.ctx-btn.ticket { bottom: calc(112px + env(safe-area-inset-bottom, 0px)); background: #d0ebff; }
+.ctx-btn.coffee { bottom: calc(180px + env(safe-area-inset-bottom, 0px)); background: #ffe8cc; }
+.ctx-icon { font-size: 22px; line-height: 1.1; pointer-events: none; }
+.ctx-price { font-size: 13px; font-weight: 700; line-height: 1.1; pointer-events: none; }
+/* Follow me: just above the joystick zone, thumb sized. */
+body.touch #follow {
+  min-height: 44px; padding: 8px 18px; font-size: 16px; touch-action: manipulation;
+  bottom: calc(40vh + 12px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(40dvh + 12px + env(safe-area-inset-bottom, 0px));
+}
+/* Long press: no iOS callout or text selection on the map. */
+body.touch #map, body.touch #map * {
+  -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
+}
+@property --hold { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+.hold-ring {
+  position: fixed; z-index: 1040; width: 72px; height: 72px; margin: -36px 0 0 -36px;
+  border-radius: 50%; pointer-events: none; opacity: 0;
+  background: conic-gradient(var(--sun) var(--hold), transparent 0);
+  -webkit-mask: radial-gradient(circle closest-side, transparent calc(100% - 9px), #000 calc(100% - 8px));
+  mask: radial-gradient(circle closest-side, transparent calc(100% - 9px), #000 calc(100% - 8px));
+}
+body.touch.playing .hold-ring.on { display: block; animation: hold-fill 0.5s linear forwards; }
+@keyframes hold-fill {
+  0% { --hold: 0%; opacity: 0; }
+  25% { opacity: 1; }
+  100% { --hold: 100%; opacity: 1; }
+}
+/* Short screens (a phone on its side): the cluster is a row, so it stays above the sprint
+   button, and the minimap moves under it. */
+@media (pointer: coarse) and (max-height: 480px) {
+  .touch-cluster { flex-direction: row; }
+  body.touch #minimap { top: calc(72px + env(safe-area-inset-top, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px)); }
+}
