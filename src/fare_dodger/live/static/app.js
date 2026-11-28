@@ -1026,7 +1026,8 @@ function renderHud(s) {
     status = (coffee.boost_s != null ? "☕ Running on coffee" : "On foot") +
       (s.stop || coffee.cafe ? "" : ' <span class="muted">· walk to a stop to ride</span>');
   }
-  $("status").innerHTML = status;
+  // A space before each line break: the phone strip shows the status on one line.
+  $("status").innerHTML = status.replaceAll("<br>", " <br>");
   $("status").className = held ? "status held" : "status";
 
   let parcel = "";
