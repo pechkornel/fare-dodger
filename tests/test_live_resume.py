@@ -40,9 +40,10 @@ class Clock:
         self.now += seconds
 
 
-def app(world: World, clock: Callable[[], float] = time.monotonic, **limits: Any) -> TestClient:
+def app(world: World, clock: Clock | None = None, **limits: Any) -> TestClient:
+    """A server on a fake clock: nothing expires unless the test advances ``clock``."""
     cfg = LiveConfig(seed=5, freeze_s=0.0)
-    game = create_app([District("Fixture", world)], cfg, Limits(**limits), clock=clock)
+    game = create_app([District("Fixture", world)], cfg, Limits(**limits), clock=clock or Clock())
     # The peer is a private address, like the tunnel container: its CF-Connecting-IP counts.
     return TestClient(game, client=("172.18.0.3", 50000))
 
@@ -146,19 +147,27 @@ def test_wrong_token_and_unknown_room_are_refused(world: World) -> None:
 
 
 def test_resume_after_the_grace_is_refused_and_an_empty_room_closes(world: World) -> None:
-    with app(world, resume_s=0.2) as client:
+    clock = Clock()
+    with app(world, clock, resume_s=60.0) as client:
         with client.websocket_connect("/ws") as ws:
             ws.send_json({"type": "create", "size": 1, "name": "Ann"})
             welcome = ws.receive_json()
-        wait_for(lambda: health(client)["rooms"] == 0)
+        room_is_away(client, welcome["code"])
+        clock.advance(59.0)
+        settle(client)
+        assert health(client)["rooms"] == 1  # still inside the grace
+        clock.advance(2.0)
+        settle(client)
+        assert health(client)["rooms"] == 0
         with client.websocket_connect("/ws") as late:
             resume(late, welcome)
             assert late.receive_json() == {"type": "error", "message": REFUSED}
 
 
 def test_after_the_grace_a_bot_plays_the_seat(world: World) -> None:
+    clock = Clock()
     with (
-        app(world, resume_s=0.3, max_per_ip=5) as client,
+        app(world, clock, resume_s=60.0, max_per_ip=5) as client,
         client.websocket_connect("/ws") as host,
         client.websocket_connect("/ws") as guest,
     ):
@@ -167,14 +176,16 @@ def test_after_the_grace_a_bot_plays_the_seat(world: World) -> None:
         guest.send_json({"type": "join", "code": welcome["code"], "name": "Bob"})
         until(guest, "lobby")
         host.send_json({"type": "start"})
-        until(host, "snapshot")
         assert until(guest, "snapshot")["room"]["players"] == 2
+        room = server_rooms(client)[welcome["code"]]
         host.close()
-        for _ in range(400):
-            if until(guest, "snapshot")["room"]["players"] == 1:
-                break
-        else:
-            pytest.fail("the away player was never dropped")
+        room_is_away(client, welcome["code"], 1)
+        clock.advance(61.0)
+        settle(client)
+        assert list(room.members) != [] and welcome["pid"] not in room.members
+        # A bot has the seat now: a Dodger stays listed but is driven by a bot, a Hunter is gone.
+        ann = room.match.game.humans.get(welcome["pid"])
+        assert ann is None or (ann.runner is not None and ann.runner.bot is not None)
         with client.websocket_connect("/ws") as late:
             resume(late, welcome)
             assert late.receive_json()["message"] == REFUSED
@@ -183,39 +194,56 @@ def test_after_the_grace_a_bot_plays_the_seat(world: World) -> None:
         wait_for(lambda: health(client)["rooms"] == 0)  # nobody is: the room closes
 
 
-def test_the_old_socket_closing_after_a_resume_does_not_drop_the_player(world: World) -> None:
-    with app(world, resume_s=0.2) as client:
-        with client.websocket_connect("/ws") as old:
-            old.send_json({"type": "create", "size": 1, "name": "Ann"})
-            welcome = old.receive_json()
-            with client.websocket_connect("/ws") as new:
-                resume(new, welcome)
-                assert new.receive_json()["type"] == "welcome"
-                until(new, "lobby")
-                time.sleep(0.5)  # well past the grace, with the new socket open
-                assert health(client) == {"ok": True, "rooms": 1, "players": 1}
-        # Now the old one is closed too; the player was never marked away by it.
-        assert health(client)["rooms"] in (0, 1)
+def test_the_old_socket_closing_after_a_resume_does_not_mark_the_player_away(
+    world: World,
+) -> None:
+    clock = Clock()
+    with (
+        app(world, clock, resume_s=60.0, idle_s=1e6) as client,
+        client.websocket_connect("/ws") as old,
+    ):
+        old.send_json({"type": "create", "size": 1, "name": "Ann"})
+        welcome = old.receive_json()
+        with client.websocket_connect("/ws") as new:
+            resume(new, welcome)
+            assert new.receive_json()["type"] == "welcome"
+            room = server_rooms(client)[welcome["code"]]
+            member = room.members[welcome["pid"]]
+            old.close()  # the replaced socket goes away now, the new one stays
+            settle(client)  # the server has read that close by now
+            assert member.away_since is None
+            clock.advance(1000.0)  # far beyond the grace: an away mark would drop the seat
+            settle(client)
+            assert health(client) == {"ok": True, "rooms": 1, "players": 1}
+            assert room.members.get(welcome["pid"]) is member
 
 
 def test_a_solo_game_does_not_advance_while_its_player_is_away(world: World) -> None:
-    scale = LiveConfig().time_scale
-    with app(world, resume_s=0.2, idle_s=60.0) as client:
+    clock = Clock()
+    with app(world, clock, resume_solo_s=1000.0, idle_s=1000.0) as client:
         with client.websocket_connect("/ws") as ws:
             ws.send_json({"type": "solo", "role": "dodger"})
             welcome = ws.receive_json()
             until(ws, "snapshot")
+            game = server_rooms(client)[welcome["code"]].match.game
             ws.send_json({"type": "keys", "up": True})
-            for _ in range(5):
-                before = until(ws, "snapshot")
-        time.sleep(1.0)  # five times the multiplayer grace
-        assert health(client)["rooms"] == 1
+            settle(client)
+            before = game.t
+            clock.advance(1.0)
+            settle(client)
+            assert game.t > before  # a connected game runs on the (fake) clock
+        room_is_away(client, welcome["code"])
+        settle(client)  # a tick that began before the close has finished
+        frozen = game.t
+        clock.advance(50.0)
+        settle(client)
+        assert game.t == frozen  # a long time away, and not one step taken
         with client.websocket_connect("/ws") as back:
             resume(back, welcome)
             assert back.receive_json()["type"] == "welcome"
-            after = until(back, "snapshot")
-    # A running game would have gone on for a second of real time (1 * scale game seconds).
-    assert after["t"] - before["t"] < 0.5 * scale
+            clock.advance(1.0)
+            settle(client)
+            assert game.t > frozen  # and it runs again once the player is back
 
 
 def test_leave_drops_the_player_at_once(world: World) -> None:
