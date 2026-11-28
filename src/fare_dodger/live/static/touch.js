@@ -488,7 +488,7 @@ export function initTouch(ctx) {
   // one pattern share a data-line.) A drag that moves more than TAP_SLOP
   // or scrolls the sheet is no tap. The mouse keeps its hover path in app.js.
 
-  let press = null;   // { id, x, y, trip, scroll }
+  const presses = new Map();   // pointerId -> { x, y, trip, scroll }: every finger counts
 
   function rowAt(x, y) {
     const hit = document.elementFromPoint(x, y);
@@ -496,16 +496,20 @@ export function initTouch(ctx) {
   }
 
   function onPressDown(ev) {
-    if (!active || ev.pointerType === "mouse" || !ev.isPrimary) return;
+    if (!active || ev.pointerType === "mouse") return;
+    // A thumb on the stick or the sprint button is not a tap on the map or the sheet.
+    if (ev.target.closest?.(".joy-zone, .sprint-btn")) return;
     const row = stop.contains(ev.target) ? ev.target.closest(".dep") : null;
-    press = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, scroll: stop.scrollTop,
-              trip: row && !row.classList.contains("waiting") ? row.dataset.trip : null };
+    presses.set(ev.pointerId, {
+      x: ev.clientX, y: ev.clientY, scroll: stop.scrollTop,
+      trip: row && !row.classList.contains("waiting") ? row.dataset.trip : null,
+    });
   }
 
   function onPressUp(ev) {
-    if (!press || ev.pointerId !== press.id) return;
-    const down = press;
-    press = null;
+    const down = presses.get(ev.pointerId);
+    if (!down) return;
+    presses.delete(ev.pointerId);
     if (!active || ev.type === "pointercancel") return;
     if (!isTap(ev.clientX - down.x, ev.clientY - down.y, stop.scrollTop !== down.scroll)) return;
     const hit = rowAt(ev.clientX, ev.clientY);
@@ -566,7 +570,7 @@ export function initTouch(ctx) {
   function disable() {
     if (!active) return;
     active = false;
-    press = null;
+    presses.clear();
     ctx.selectTrip(null);
     if (controls) releaseAll();
     hud.appendChild(stop);   // back to where the desktop layout has it
