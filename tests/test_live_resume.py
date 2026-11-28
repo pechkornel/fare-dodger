@@ -377,3 +377,29 @@ def test_a_room_with_a_connected_member_is_never_evicted(world: World) -> None:
             new.send_json({"type": "create", "size": 1, "name": "Cy"})
             assert "full" in new.receive_json()["message"]
         assert welcome["code"] in server_rooms(client)
+
+
+def test_rooms_count_against_the_address_that_created_them(world: World) -> None:
+    a = {"cf-connecting-ip": "203.0.113.7"}
+    b = {"cf-connecting-ip": "198.51.100.9"}
+    with app(world, max_per_ip=2, resume_s=1000.0) as client:
+        welcomes = []
+        for name in ("Ann", "Ann2"):
+            with client.websocket_connect("/ws", headers=a) as ws:
+                ws.send_json({"type": "create", "size": 1, "name": name})
+                welcomes.append(ws.receive_json())
+        # Both come back from another network and stay there.
+        with (
+            client.websocket_connect("/ws", headers=b) as first,
+            client.websocket_connect("/ws", headers=b) as second,
+        ):
+            resume(first, welcomes[0])
+            resume(second, welcomes[1])
+            assert first.receive_json()["type"] == "welcome"
+            assert second.receive_json()["type"] == "welcome"
+            with client.websocket_connect("/ws", headers=a) as third:
+                third.send_json({"type": "create", "size": 1, "name": "Ann3"})
+                assert "already in 2 games" in third.receive_json()["message"]
+            with client.websocket_connect("/ws", headers=b) as mine:
+                mine.send_json({"type": "create", "size": 1, "name": "Bob"})
+                assert mine.receive_json()["type"] == "welcome"

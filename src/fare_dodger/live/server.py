@@ -137,6 +137,12 @@ class Member:
     away_since: float | None = None
     #: The ``welcome`` has been sent: only then do lobby and snapshot messages follow.
     welcomed: bool = False
+    #: The address that created or joined the room, the one the per-address cap counts. A
+    #: resume changes ``ip`` (the phone moved) but never this.
+    origin_ip: str = ""
+
+    def __post_init__(self) -> None:
+        self.origin_ip = self.origin_ip or self.ip
 
     @property
     def online(self) -> bool:
@@ -341,7 +347,7 @@ def create_app(
     # --- rooms -----------------------------------------------------------------------------
 
     def rooms_of_ip(ip: str) -> int:
-        return sum(any(m.ip == ip for m in r.members.values()) for r in rooms.values())
+        return sum(any(m.origin_ip == ip for m in r.members.values()) for r in rooms.values())
 
     def find_member(code: str, token: str) -> tuple[Room, Member] | None:
         """The member of room ``code`` whose token matches (constant-time compare)."""
