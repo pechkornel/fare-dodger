@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import threading
 import time
 from collections.abc import Callable
 from typing import Any, cast
@@ -13,6 +14,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from fare_dodger.config import LiveConfig, NetworkConfig
+from fare_dodger.live.districts import DistrictPool
 from fare_dodger.live.game import Keys
 from fare_dodger.live.match import District
 from fare_dodger.live.server import Limits, create_app
@@ -461,6 +463,26 @@ def test_welcome_says_how_long_the_seat_is_held(world: World) -> None:
                 with client.websocket_connect("/ws") as again:
                     resume(again, hosted)
                     assert again.receive_json()["grace_s"] == 33.0  # two players in a match
+
+
+def test_a_solo_welcome_carries_the_solo_grace_while_the_district_loads(world: World) -> None:
+    # The bug: the solo welcome went out before the match began (the first district loads in
+    # the background), so it said the multiplayer grace and the client gave up too early.
+    gate = threading.Event()
+
+    def slow(_: int) -> World:
+        gate.wait(10)
+        return world
+
+    pool = DistrictPool(["Slow"], slow)
+    limits = Limits(resume_s=33.0, resume_solo_s=77.0, max_per_ip=9)
+    client = TestClient(create_app(pool, LiveConfig(seed=5), limits))
+    with client, client.websocket_connect("/ws") as solo:
+        solo.send_json({"type": "solo", "role": "dodger"})
+        welcome = solo.receive_json()
+        gate.set()
+        assert welcome["grace_s"] == 77.0
+        until(solo, "snapshot")
 
 
 def test_an_away_host_hands_the_room_to_a_connected_player_after_ten_seconds(

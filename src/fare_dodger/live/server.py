@@ -610,8 +610,10 @@ def create_app(
             pass
 
     def solo_match(room: Room) -> bool:
-        """One player and a match in progress: when that player is away nobody is waiting."""
-        return room.match is not None and room.match.winner is None and len(room.members) == 1
+        """One player and a match in progress (or loading its first district): when that
+        player is away nobody is waiting."""
+        playing = room.starting or (room.match is not None and room.match.winner is None)
+        return playing and len(room.members) == 1
 
     def solo_paused(room: Room) -> bool:
         return solo_match(room) and next(iter(room.members.values())).away_since is not None
