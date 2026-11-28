@@ -628,6 +628,7 @@ function startReconnect() {
   reconnect.since = performance.now();
   reconnect.tries = 0;
   for (const k of Object.keys(keys)) keys[k] = false; // nothing stays held while we are away
+  touch?.releaseAll(); // and the stick, its knob and the sprint button let go too
   $("reconnect").hidden = false;
   tryResume();
 }
