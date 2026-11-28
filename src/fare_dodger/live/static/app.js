@@ -204,7 +204,14 @@ function leaveMatch() {
 
 // The player chose to leave: tell the server so the seat is freed at once, then go.
 function quitToMenu() {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "leave" }));
+  if (reconnect.on) {
+    // Away and reconnecting: this socket is not ours yet, so free the saved seat on a new
+    // one (fire and forget). goToMenu stops the reconnect loop and clears the token.
+    const session = loadSession();
+    if (session) leaveSeat(session);
+  } else if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: "leave" }));
+  }
   goToMenu();
 }
 
