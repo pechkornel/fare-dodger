@@ -379,6 +379,20 @@ def test_a_room_with_a_connected_member_is_never_evicted(world: World) -> None:
         assert welcome["code"] in server_rooms(client)
 
 
+def test_a_replaced_socket_is_closed_with_4001_replaced(world: World) -> None:
+    with app(world) as client, client.websocket_connect("/ws") as old:
+        old.send_json({"type": "create", "size": 1, "name": "Ann"})
+        welcome = old.receive_json()
+        with client.websocket_connect("/ws") as new:
+            resume(new, welcome)
+            assert new.receive_json()["type"] == "welcome"
+            with pytest.raises(WebSocketDisconnect) as closed:
+                while True:
+                    old.receive_json()
+            assert closed.value.code == 4001
+            assert closed.value.reason == "replaced"
+
+
 def test_rooms_count_against_the_address_that_created_them(world: World) -> None:
     a = {"cf-connecting-ip": "203.0.113.7"}
     b = {"cf-connecting-ip": "198.51.100.9"}

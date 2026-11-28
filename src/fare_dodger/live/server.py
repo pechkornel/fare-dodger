@@ -93,6 +93,8 @@ SIZES = (1, 2, 3)
 ROUNDS = (3, 6)
 CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"  # no I or O
 NAME_MAX = 16
+#: WebSocket close code (and reason "replaced") for a socket that a resume took over.
+REPLACED_CODE = 4001
 
 
 @dataclass(frozen=True)
@@ -648,7 +650,9 @@ def create_app(
                 member.ws, member.ip, member.away_since, member.welcomed = ws, ip, None, False
                 pid = member.pid
                 with contextlib.suppress(Exception):
-                    await old.close()  # a half-open old socket must not linger
+                    await old.close(
+                        code=REPLACED_CODE, reason="replaced"
+                    )  # a half-open old socket must not linger
             elif kind == "leave":
                 found = find_member(str(hello.get("code", "")), str(hello.get("token", "")))
                 if found is not None:
