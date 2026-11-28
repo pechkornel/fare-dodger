@@ -523,6 +523,7 @@ function clearDynamic() {
 // seat back, as long as the server still holds it (60 s in multiplayer, a long while solo).
 
 const SESSION_KEY = "fare-dodger-session";
+const WATCHDOG_TICK_MS = 1000;
 const WATCHDOG_MS = 3000;          // no message this long during a match: the socket is dead
 const RETRY_MS = [500, 1000, 2000, 4000]; // then every 5 s
 const RETRY_LAST_MS = 5000;
@@ -575,7 +576,7 @@ function openSocket(hello) {
   socket.onopen = () => socket.send(JSON.stringify(hello));
   socket.onmessage = (ev) => {
     if (ws !== socket) return;
-    lastMessageAt = performance.now();
+    lastMessageAt = performance.now(); // first thing: when it arrived, not when we got to it
     const msg = JSON.parse(ev.data);
     if (msg.type === "welcome") {
       saveSession({ code: msg.code, token: msg.token, solo: wasSolo });
@@ -678,11 +679,19 @@ function scheduleRetry() {
 
 // Snapshots come about 20 times a second: 3 s of silence in a match is a half-open socket
 // (a network change). Not in the lobby, where messages only come when something changes.
+// A frozen or throttled page (screen lock, backgrounded tab) has snapshots queued that it has
+// not processed yet, so a late tick of this timer is no proof the socket is dead: give the
+// queue one more period instead.
+let lastWatchdogTick = performance.now();
 function checkWatchdog() {
+  const now = performance.now();
+  const stalled = now - lastWatchdogTick > WATCHDOG_TICK_MS * 2;
+  lastWatchdogTick = now;
+  if (stalled) lastMessageAt = now;
   if (reconnect.on || leaving || !ws || ws.readyState !== WebSocket.OPEN || !seenSnapshot) return;
-  if (performance.now() - lastMessageAt > WATCHDOG_MS) startReconnect();
+  if (now - lastMessageAt > WATCHDOG_MS) startReconnect();
 }
-setInterval(checkWatchdog, 1000);
+setInterval(checkWatchdog, WATCHDOG_TICK_MS);
 
 // Back on the page or the network: try again at once instead of waiting for the backoff.
 function retryNow() {
@@ -692,7 +701,8 @@ function retryNow() {
 window.addEventListener("online", retryNow);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
-  retryNow();
+  if (reconnect.on) tryResume();
+  else lastMessageAt = performance.now(); // queued snapshots first, the watchdog one period later
   if (wantAwake) keepAwake(true); // the browser releases the wake lock when the page hides
 });
 
