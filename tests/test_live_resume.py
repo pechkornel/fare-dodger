@@ -41,7 +41,9 @@ class Clock:
 
 def app(world: World, clock: Callable[[], float] = time.monotonic, **limits: Any) -> TestClient:
     cfg = LiveConfig(seed=5, freeze_s=0.0)
-    return TestClient(create_app([District("Fixture", world)], cfg, Limits(**limits), clock=clock))
+    game = create_app([District("Fixture", world)], cfg, Limits(**limits), clock=clock)
+    # The peer is a private address, like the tunnel container: its CF-Connecting-IP counts.
+    return TestClient(game, client=("172.18.0.3", 50000))
 
 
 def server_rooms(client: TestClient) -> dict[str, Any]:

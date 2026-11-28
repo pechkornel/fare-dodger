@@ -36,9 +36,11 @@ while playing (not to a player who is away). Errors arrive as ``{"type": "error"
 
 Safety caps (environment variables, for a public server): at most ``FARE_DODGER_MAX_MATCHES``
 rooms at once (20), at most ``FARE_DODGER_MAX_MATCHES_PER_IP`` rooms per client address (2;
-behind Cloudflare the ``CF-Connecting-IP`` header), and a room closes when its last player
-leaves or after ``FARE_DODGER_IDLE_S`` seconds (120) without input from anyone; five times
-that while a match is being played, since standing still is part of the game.
+behind Cloudflare the ``CF-Connecting-IP`` header, believed only from a peer inside
+``FARE_DODGER_TRUSTED_PROXIES``: loopback and private ranges by default), and a room
+closes when its last player leaves or after ``FARE_DODGER_IDLE_S`` seconds (120) without
+input from anyone; five times that while a match is being played, since standing still is
+part of the game.
 
 When a socket closes the player is "away", not gone: the seat is held and the character
 stands still (keys cleared). ``resume`` with the matching code and token (no per-address
@@ -55,13 +57,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import math
 import mimetypes
 import os
 import random
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -104,6 +107,38 @@ HOST_AWAY_S = 10.0
 REPLACED_CODE = 4001
 
 
+IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+#: Peers whose ``CF-Connecting-IP`` header is believed: loopback and private ranges, because
+#: the cloudflared container reaches the game from a private Docker address.
+DEFAULT_TRUSTED_PROXIES = (
+    "127.0.0.0/8, ::1/128, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7"
+)
+
+
+def parse_networks(text: str) -> tuple[IPNetwork, ...]:
+    """Comma-separated CIDRs (a bare address is a single host); empty means none."""
+    return tuple(ipaddress.ip_network(p.strip()) for p in text.split(",") if p.strip())
+
+
+def parse_ip(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        ip = ipaddress.ip_address(text.strip())
+    except ValueError:
+        return None
+    return ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped else ip
+
+
+def client_ip(headers: Mapping[str, str], peer: str | None, trusted: Sequence[IPNetwork]) -> str:
+    """The address a connection counts as: ``CF-Connecting-IP`` when the peer is a trusted
+    proxy and the header holds an address, else the peer itself (``"?"`` when unknown)."""
+    peer_ip = parse_ip(peer) if peer else None
+    if peer_ip is not None and any(peer_ip in net for net in trusted):
+        claimed = parse_ip(headers.get("cf-connecting-ip", ""))
+        if claimed is not None:
+            return str(claimed)
+    return peer or "?"
+
+
 @dataclass(frozen=True)
 class Limits:
     max_matches: int = 20
@@ -113,6 +148,8 @@ class Limits:
     resume_s: float = 60.0
     #: Seconds a solo match (paused while its only player is away) waits for them.
     resume_solo_s: float = 120.0
+    #: Networks of the proxies (the tunnel) whose ``CF-Connecting-IP`` header is believed.
+    trusted_proxies: tuple[IPNetwork, ...] = parse_networks(DEFAULT_TRUSTED_PROXIES)
 
     @classmethod
     def from_env(cls) -> Limits:
@@ -123,6 +160,9 @@ class Limits:
             idle_s=float(env.get("FARE_DODGER_IDLE_S", cls.idle_s)),
             resume_s=float(env.get("FARE_DODGER_RESUME_S", cls.resume_s)),
             resume_solo_s=float(env.get("FARE_DODGER_RESUME_SOLO_S", cls.resume_solo_s)),
+            trusted_proxies=parse_networks(
+                env.get("FARE_DODGER_TRUSTED_PROXIES", DEFAULT_TRUSTED_PROXIES)
+            ),
         )
 
 
@@ -657,7 +697,7 @@ def create_app(
     @app.websocket("/ws")
     async def play(ws: WebSocket) -> None:
         await ws.accept()
-        ip = ws.headers.get("cf-connecting-ip") or (ws.client.host if ws.client else "?")
+        ip = client_ip(ws.headers, ws.client.host if ws.client else None, caps.trusted_proxies)
         pid = secrets.token_hex(6)
         role = ws.query_params.get("role")
         try:

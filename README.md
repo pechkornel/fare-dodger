@@ -199,7 +199,16 @@ docker compose logs -f game
   | `FARE_DODGER_IDLE_S` | 120 | a room closes after this many seconds without input from anyone |
   | `FARE_DODGER_RESUME_S` | 60 | seconds a player who lost the connection can take their place back, before a bot does |
 
+  | `FARE_DODGER_RESUME_SOLO_S` | 120 | the same for a solo match, which is paused while its player is away |
+  | `FARE_DODGER_TRUSTED_PROXIES` | loopback and private ranges | comma-separated CIDRs; only a connection from one of them is believed when it sends `CF-Connecting-IP` |
+
   A room also stops as soon as its last WebSocket closes.
+
+  `CF-Connecting-IP` is trusted only from a trusted proxy. In Compose the tunnel container
+  reaches the game from a private Docker address, so the default works. If the game is
+  reachable directly from the internet, anyone could fake the header to dodge the per-address
+  cap: keep `GAME_BIND=127.0.0.1` behind the tunnel, or narrow `FARE_DODGER_TRUSTED_PROXIES`
+  to the proxy's own network.
 - **Memory:** measured on the first start (Docker, cold network cache, feed and OSM layers
   already downloaded):
   - the Python process peaked at **859 MiB** while building the networks;

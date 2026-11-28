@@ -175,9 +175,9 @@ def test_a_two_v_two_match_scores_points(world: World) -> None:
 
 
 def app(world: World, **limits: Any) -> TestClient:
-    return TestClient(
-        create_app([District("Fixture", world)], LiveConfig(seed=5), Limits(**limits))
-    )
+    game = create_app([District("Fixture", world)], LiveConfig(seed=5), Limits(**limits))
+    # A private peer, like the tunnel container: its CF-Connecting-IP header is believed.
+    return TestClient(game, client=("172.18.0.3", 50000))
 
 
 def until(ws: Any, kind: str) -> dict[str, Any]:
