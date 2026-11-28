@@ -7,7 +7,8 @@
 ## Goal
 
 The live game is fully playable on a phone, in portrait first and in landscape too. The
-desktop experience does not change: same layout, same keys, same look, pixel for pixel.
+desktop layout, keys and look do not change. Desktop does get the reconnect, the seat hold,
+the wake lock and the other changes listed in ADR 0020.
 
 ## How touch is detected
 
@@ -49,8 +50,8 @@ what it has today and phones get only the new layout.
 3. **Reconnect uses a resume token with a grace period.** Details in task 1. In
    multiplayer the round goes on while you are away: your character stands still (keys
    cleared) for up to 60 s, then a bot takes the seat as today. **A solo match pauses**
-   while its only player is away (up to the in-match idle limit, 10 min), because a phone
-   lock in solo should not cost you the round. In solo nobody else is waiting, so pausing
+   while its only player is away (its seat is held for `FARE_DODGER_RESUME_SOLO_S`, 120 s by
+   default), because a phone lock in solo should not cost you the round. In solo nobody else is waiting, so pausing
    is fair.
 4. **Lower detail on coarse pointers by default**, with a "Detail: low / high" toggle in the
    menu (remembered in localStorage). The flat 2D fallback is built only if low detail
@@ -99,7 +100,7 @@ committed (the 1 MB file cap applies); the rest stay in the scratchpad.
   lobby messages skip away members.
 - Solo pause: when the room has one member, a match in progress and that member is away,
   `step_match` does not step the game (like the round countdown freeze). The grace for that
-  case is the in-match idle limit.
+  case is `FARE_DODGER_RESUME_SOLO_S` (120 s by default), not the in-match idle limit.
 - A player who presses Leave or Esc still leaves at once: the client sends
   `{"type": "leave"}` before closing, which calls `leave()`.
 - Tests in `tests/test_live.py` (or a new `tests/test_live_resume.py`), with `resume_s`
@@ -320,6 +321,32 @@ What was built:
 - Task 9: manifest and icons, with a server test.
 - Task 10: after screenshots (`docs/img/mobile/after/`), ADR, changelog, README.
 
+Review fixes (after the first review, on the same branch):
+- Solo seats are held for `FARE_DODGER_RESUME_SOLO_S` (120 s by default), not for the 10
+  minute in-match idle limit. A solo match still pauses while its player is away. Multiplayer
+  keeps `FARE_DODGER_RESUME_S` (60 s).
+- A new hello `leave` (code and token) frees a held seat from a new socket. The client sends
+  it before Play solo, Create or Join when it has a saved seat, and when the player quits
+  while reconnecting.
+- At the room cap, the room whose members have all been away the longest is closed before a
+  new game is refused.
+- A room counts against the address that created or joined it, and a resume never moves that
+  count. `CF-Connecting-IP` is believed only from a peer in `FARE_DODGER_TRUSTED_PROXIES`
+  (default loopback and private ranges).
+- A socket that a resume replaces is closed with code 4001. Its tab shows "Opened in another
+  tab" with "Play here" and does not reconnect on its own. Only the socket that owns a seat
+  can speak for it.
+- `welcome` carries `grace_s`. The client gives up at `grace_s` plus 10 s.
+- An away host hands the room to a connected player after 10 s.
+- Only real input moves the idle clock.
+- The code and the token of a resume or leave hello are length-capped (8 and 64 characters).
+- Client: departure taps and Pick work with any finger. A reconnect lets go of the joystick
+  and the sprint button. The watchdog counts from message arrival and tolerates stalls and
+  waking.
+- Tests: the resume tests run on a fake clock (`create_app(clock=...)`). The pure touch
+  helpers moved to `touch-core.js`. Their Node tests (`tests/js/touch.test.mjs`) run in CI on
+  Ubuntu and Windows, with Node 22.
+
 Deviations from the plan:
 - Tasks 5 and 6 were swapped: the layout came first, so the departure taps were built into
   the bottom sheet.
@@ -342,5 +369,6 @@ Suggested follow-ups:
 - Desktop: hovering a departure marks all rows of the same line (pre-existing).
 - `fare-dodger play --no-osm` still downloads the landmarks.
 - `--seed` does not fix the first role, the start time or the spawn.
-- A unit test harness for `touch.js`.
+- Unit tests for the DOM and gesture code in `touch.js`. The pure helpers already have Node
+  tests (`touch-core.js`).
 - A script in the repo that renders the icon PNGs from `icon.svg`.

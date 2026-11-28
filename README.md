@@ -98,6 +98,12 @@ teams, CS-style.
     the same vehicle. Staying aboard is safe.
 - **As a Bounty Hunter:** hunt the Dodgers with your team. You see them only up close (200 m, zoomed in) or
   through the reports on the minimap, and an arrow at the screen edge points to the latest one.
+- **Dropped connection:** a phone lock, a network change or a closed tab does not end your
+  game. The game shows Reconnecting and takes your place back. Your seat is held for 60
+  seconds (120 seconds in a solo match, which pauses while you are away). After a reload,
+  the menu offers Rejoin game. The screen stays on during a match, where the browser allows
+  it. Opening the game in another tab takes the seat over; the old tab then offers Play
+  here and does not reconnect on its own.
 - **Pings:** press the scroll wheel (middle click) on the map to mark a spot for your team,
   for 8 seconds. Bots ping too: Bounty Hunter bots when they spot a Dodger, Dodger bots
   when a Bounty Hunter comes close.
@@ -126,9 +132,8 @@ phone, or a tablet without a mouse, gets the touch layout and desktop looks as b
 - **?** opens the controls card. The top right has the menu, sound and compass buttons.
 - **Add to Home Screen** (Share menu on iOS, browser menu on Android) opens the game
   without the browser bars.
-- **Dropped connection:** the game shows Reconnecting and takes your place back, within 60
-  seconds (`FARE_DODGER_RESUME_S`). A solo match pauses while you are away. After a reload,
-  the menu offers Rejoin game.
+- **Dropped connection:** the same as on desktop (see Playing together). Your place is held
+  for 60 seconds, or 120 seconds in a solo match.
 - **Slow phone?** `?detail=low` (the default on phones) or `?detail=high` in the address,
   or the Detail row in the menu. `?fps=1` shows the frame rate.
 
@@ -194,21 +199,22 @@ docker compose logs -f game
 
   | Variable | Default | What |
   |---|---:|---|
-  | `FARE_DODGER_MAX_MATCHES` | 20 | rooms (lobbies and matches) at once; more are told the server is full |
-  | `FARE_DODGER_MAX_MATCHES_PER_IP` | 2 | rooms one address can be in at once (`CF-Connecting-IP` behind the tunnel) |
-  | `FARE_DODGER_IDLE_S` | 120 | a room closes after this many seconds without input from anyone |
+  | `FARE_DODGER_MAX_MATCHES` | 20 | rooms (lobbies and matches) at once. When the server is full, a room whose players have all been away is closed for a new game (the one away the longest). If there is none, the game is refused |
+  | `FARE_DODGER_MAX_MATCHES_PER_IP` | 2 | rooms one address can be in at once. A room counts against the address that created or joined it (`CF-Connecting-IP` behind the tunnel) |
+  | `FARE_DODGER_IDLE_S` | 120 | a room closes after this many seconds without input from anyone (five times that during a match) |
   | `FARE_DODGER_RESUME_S` | 60 | seconds a player who lost the connection can take their place back, before a bot does |
-
   | `FARE_DODGER_RESUME_SOLO_S` | 120 | the same for a solo match, which is paused while its player is away |
-  | `FARE_DODGER_TRUSTED_PROXIES` | loopback and private ranges | comma-separated CIDRs; only a connection from one of them is believed when it sends `CF-Connecting-IP` |
+  | `FARE_DODGER_TRUSTED_PROXIES` | loopback and private ranges | comma-separated CIDRs; `CF-Connecting-IP` is believed only from a connection that comes from one of them |
 
-  A room also stops as soon as its last WebSocket closes.
+  A room closes when its last player's seat is given up: when the seat hold runs out, at
+  once on a leave, or at the idle limit. A closed WebSocket alone does not close a room.
 
-  `CF-Connecting-IP` is trusted only from a trusted proxy. In Compose the tunnel container
-  reaches the game from a private Docker address, so the default works. If the game is
-  reachable directly from the internet, anyone could fake the header to dodge the per-address
-  cap: keep `GAME_BIND=127.0.0.1` behind the tunnel, or narrow `FARE_DODGER_TRUSTED_PROXIES`
-  to the proxy's own network.
+  `CF-Connecting-IP` is believed only when the connection comes from a trusted proxy. Behind
+  the tunnel the default covers it, because cloudflared reaches the game from a private Docker
+  address. Anything else that can reach the game from a private address (another container, or
+  a machine on your local network) could send the header itself and dodge the per-address cap.
+  So keep `GAME_BIND=127.0.0.1`, which does not publish the game on your network, or narrow
+  `FARE_DODGER_TRUSTED_PROXIES` to the tunnel's own address.
 - **Memory:** measured on the first start (Docker, cold network cache, feed and OSM layers
   already downloaded):
   - the Python process peaked at **859 MiB** while building the networks;
