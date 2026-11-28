@@ -11,9 +11,11 @@ The server owns the game state. A player opens ``/ws`` and sends one of::
 ``rounds`` is the match length: best of 3 (quick) or best of 6 (long; the default).
 
 (``/ws?role=dodger`` is a shortcut for ``solo``.) After ``create``, ``join``, ``solo`` or
-``resume`` the server first sends ``{"type": "welcome", "pid": str, "token": str, "code": str}``:
-keep the ``code`` and the secret ``token`` to come back with ``resume`` after a dropped
-connection (a phone that locks or changes network). In the lobby players join the smaller team;
+``resume`` the server first sends ``{"type": "welcome", "pid": str, "token": str, "code": str,
+"grace_s": float}``: keep the ``code`` and the secret ``token`` to come back with ``resume``
+after a dropped connection (a phone that locks or changes network); ``grace_s`` is how long
+the seat is held. A socket replaced by a resume is closed with code 4001, reason "replaced".
+In the lobby players join the smaller team;
 any player may ``{"type": "team"}`` to switch if there is room, and the host sends
 ``{"type": "start"}`` when ready: empty places are played by bots, and a random team runs
 first. During a match each player sends key state and actions::
@@ -515,7 +517,7 @@ def create_app(
                     close(room)
                     return
                 match = room.match
-                drop_away(room, now, paused)
+                drop_away(room, now)
                 if room.code not in rooms:
                     return
                 if match is None:
@@ -544,16 +546,21 @@ def create_app(
         except asyncio.CancelledError:
             pass
 
-    def solo_paused(room: Room) -> bool:
-        """One player, a match in progress, and that player is away: nobody is waiting."""
-        if room.match is None or room.match.winner is not None or len(room.members) != 1:
-            return False
-        return next(iter(room.members.values())).away_since is not None
+    def solo_match(room: Room) -> bool:
+        """One player and a match in progress: when that player is away nobody is waiting."""
+        return room.match is not None and room.match.winner is None and len(room.members) == 1
 
-    def drop_away(room: Room, now: float, paused: bool) -> None:
+    def solo_paused(room: Room) -> bool:
+        return solo_match(room) and next(iter(room.members.values())).away_since is not None
+
+    def grace_for(room: Room) -> float:
+        """Seconds the seats of ``room`` are held for a player who is away."""
+        return caps.resume_solo_s if solo_match(room) else caps.resume_s
+
+    def drop_away(room: Room, now: float) -> None:
         """Give the seats of players away for too long to bots (a paused solo room waits for
         the longer solo grace instead)."""
-        grace = caps.resume_solo_s if paused else caps.resume_s
+        grace = grace_for(room)
         for m in list(room.members.values()):
             if m.away_since is not None and now - m.away_since > grace:
                 leave(room, m.pid)
@@ -689,7 +696,13 @@ def create_app(
         try:
             # The welcome goes first: run_room sends nothing to a member until it is out.
             await ws.send_json(
-                {"type": "welcome", "pid": pid, "token": member.token, "code": room.code}
+                {
+                    "type": "welcome",
+                    "pid": pid,
+                    "token": member.token,
+                    "code": room.code,
+                    "grace_s": grace_for(room),
+                }
             )
             member.welcomed = True
             room.lobby_dirty = True

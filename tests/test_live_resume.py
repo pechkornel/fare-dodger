@@ -409,6 +409,29 @@ def test_a_leave_on_a_replaced_socket_does_not_drop_the_player(world: World) -> 
             assert room.members[welcome["pid"]].away_since is None
 
 
+def test_welcome_says_how_long_the_seat_is_held(world: World) -> None:
+    with app(world, resume_s=33.0, resume_solo_s=77.0, max_per_ip=9) as client:
+        with client.websocket_connect("/ws") as solo:
+            solo.send_json({"type": "solo", "role": "dodger"})
+            welcome = solo.receive_json()
+            assert welcome["grace_s"] == 77.0
+        with client.websocket_connect("/ws") as back:
+            resume(back, welcome)
+            assert back.receive_json()["grace_s"] == 77.0
+        with client.websocket_connect("/ws") as host:
+            host.send_json({"type": "create", "size": 1, "name": "Ann"})
+            hosted = host.receive_json()
+            assert hosted["grace_s"] == 33.0  # a lobby, no match yet
+            with client.websocket_connect("/ws") as guest:
+                guest.send_json({"type": "join", "code": hosted["code"], "name": "Bob"})
+                assert guest.receive_json()["grace_s"] == 33.0
+                host.send_json({"type": "start"})
+                until(guest, "snapshot")
+                with client.websocket_connect("/ws") as again:
+                    resume(again, hosted)
+                    assert again.receive_json()["grace_s"] == 33.0  # two players in a match
+
+
 def test_rooms_count_against_the_address_that_created_them(world: World) -> None:
     a = {"cf-connecting-ip": "203.0.113.7"}
     b = {"cf-connecting-ip": "198.51.100.9"}
