@@ -591,6 +591,11 @@ body.touch.has-ctx .sheet { bottom: calc(var(--sab) + 184px); }
 .sheet .dep { grid-template-columns: 64px 24px 1fr auto; min-height: 48px; padding: 4px 6px;
   gap: 8px; }
 .sheet .dep .key { display: none; }
+.sheet .dep.selected { grid-template-columns: 64px 24px 1fr auto auto; }
+.sheet .dep .pick { display: inline-flex; align-items: center; justify-content: center;
+  min-width: 56px; min-height: 44px; padding: 0 12px; border: 2px solid var(--ink);
+  border-radius: 12px; background: var(--player); color: var(--ink); font-weight: 700; font-size: 14px; }
+.dep .pick { display: none; }
 .sheet .dep .headsign small { font-size: 12px; }
 .sheet .pill { font-size: 14px; line-height: 22px; min-width: 40px; }
 
@@ -714,14 +719,22 @@ body.touch .big-emoji { font-size: 52px; }
   body.touch #topbar .threat { padding: 0 6px; flex: none; }
   body.touch #hud { top: calc(8px + var(--sat)); right: auto; width: 330px; }
   body.touch #hud.expanded { width: 330px; }
-  body.touch #feed { top: calc(var(--sat) + 66px); left: calc(352px + var(--sal)); width: 236px; }
-  body.touch .toast { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Between the HUD strip and the sheet column, never under it; long messages wrap. */
+  body.touch #feed { top: calc(var(--sat) + 66px); left: calc(352px + var(--sal));
+    right: calc(320px + var(--sar)); width: auto; }
+  body.touch .toast { font-size: 14px; padding: 6px 10px; display: -webkit-box;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  /* One message at a time: the screen is short and the player is just below. */
+  body.touch #feed .toast ~ .toast { display: none; }
   body.touch #minimap, .mini-icon { right: auto; left: calc(12px + var(--sal)); }
   body.touch .maplibregl-ctrl-bottom-right { left: calc(132px + var(--sal)); }
   /* Sheet: a column on the right, above sprint and the ride toggle. */
   .sheet, body.touch.has-ctx .sheet { left: auto; width: 300px; right: calc(12px + var(--sar));
     bottom: calc(var(--sab) + 104px); }
   .sheet .stop { max-height: min(196px, calc(100dvh - 214px - var(--sat) - var(--sab))); }
+  /* The column is narrow: Pick gets its own line under the selected row. */
+  .sheet .dep.selected { grid-template-columns: 64px 24px 1fr auto; }
+  .sheet .dep.selected .pick { grid-column: 1 / -1; }
   /* Controls: joystick left, sprint far right, ride toggle and ticket and coffee left of it. */
   .sprint-btn { right: calc(12px + var(--sar)); }
   body.touch #ride-toggle { right: calc(84px + var(--sar)); }

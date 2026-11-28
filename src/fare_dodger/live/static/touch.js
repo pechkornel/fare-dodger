@@ -3,7 +3,7 @@
 // runs any of it. Touch features (joystick, sprint, buttons, long press) hook in here.
 //
 // ctx, from app.js: { keys, sendKeys, send, setFollow, isFollowing(), leaveMatch, zoomBy,
-// getMap(), isPlaying() }.
+// getMap(), isPlaying(), selectedTrip(), selectTrip(trip), waitForTrip(trip) }.
 
 import { isMuted, toggleMute, unlock } from "./sound.js";
 
@@ -28,6 +28,8 @@ const MOVE_KEYS = ["up", "down", "left", "right"];
 // Long press on the map (a ping for the team): hold this long, move less than this far.
 const HOLD_MS = 500;
 const HOLD_SLOP = 10;
+// A tap on a departure: the finger may move this far between down and up.
+const TAP_SLOP = 10;
 
 // Pure: the sector index (0..7) for a thumb offset, or -1 in the dead zone. `current` is the
 // sector held now (or -1), which gives the hysteresis.
@@ -387,20 +389,32 @@ export function initTouch(ctx) {
     el("span", "sheet-title", handle).textContent = "\u{1F68F} Stop info";
     el("i", "grip", handle);
     el("span", "sheet-caret", handle).textContent = "▾";
-    handle.addEventListener("click", () => {
-      const folded = sheet.classList.toggle("folded");
+    const foldSheet = (folded) => {
+      sheet.classList.toggle("folded", folded);
       handle.setAttribute("aria-expanded", String(!folded));
       handle.lastChild.textContent = folded ? "▴" : "▾";
+    };
+    handle.addEventListener("click", () => {
+      foldSheet(!sheet.classList.contains("folded"));
       updatePadding();
     });
     handle.setAttribute("aria-expanded", "true");
 
     // Minimap: tap to grow, tap again to fold to an icon, tap the icon to bring it back.
+    // The big one and a full sheet leave no room for the player, so growing folds the sheet.
     const miniIcon = button("mini-icon", "Show the minimap", document.body);
     miniIcon.textContent = "\u{1F5FA}";
+    let foldedForMini = false;   // the sheet was folded by the big minimap, not by you
     minimap.addEventListener("click", () => {
       if (!active) return;
       miniChoice = miniMode() === "small" && !phoneLandscape.matches ? "big" : "icon";
+      if (miniChoice === "big" && !sheet.classList.contains("folded")) {
+        foldSheet(true);
+        foldedForMini = true;
+      } else if (miniChoice !== "big" && foldedForMini) {
+        foldSheet(false);
+        foldedForMini = false;
+      }
       updatePadding();
     });
     miniIcon.addEventListener("click", () => { miniChoice = "small"; updatePadding(); });
@@ -496,6 +510,54 @@ export function initTouch(ctx) {
     releaseHooks.push(() => { fingers.clear(); cancel(); });
   }
 
+  // --- departures by tap -------------------------------------------------------------------
+  // Tap a row: its line shows on the map and a Pick button appears in it. Tap it again, or
+  // Pick, to wait for it. Tap anywhere else and the preview goes. The list is rebuilt every
+  // snapshot, so a row is matched by its data-trip at pointerup (what is under the finger
+  // now), never by the element that got the pointerdown. (The trip, not data-line: trips of
+  // one pattern share a data-line.) A drag that moves more than TAP_SLOP
+  // or scrolls the sheet is no tap. The mouse keeps its hover path in app.js.
+
+  let press = null;   // { id, x, y, trip, scroll }
+
+  function rowAt(x, y) {
+    const hit = document.elementFromPoint(x, y);
+    return stop.contains(hit) ? hit : null;
+  }
+
+  function onPressDown(ev) {
+    if (!active || ev.pointerType === "mouse" || !ev.isPrimary) return;
+    const row = stop.contains(ev.target) ? ev.target.closest(".dep") : null;
+    press = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, scroll: stop.scrollTop,
+              trip: row && !row.classList.contains("waiting") ? row.dataset.trip : null };
+  }
+
+  function onPressUp(ev) {
+    if (!press || ev.pointerId !== press.id) return;
+    const down = press;
+    press = null;
+    if (!active || ev.type === "pointercancel") return;
+    if (Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > TAP_SLOP) return;
+    if (stop.scrollTop !== down.scroll) return;
+    const hit = rowAt(ev.clientX, ev.clientY);
+    const row = hit?.closest(".dep");
+    if (!row || !down.trip || row.dataset.trip !== down.trip) {
+      if (!row || row.classList.contains("waiting")) ctx.selectTrip(null);
+      return;
+    }
+    if (ctx.selectedTrip() === down.trip || hit.closest(".pick")) {
+      if (ctx.waitForTrip(down.trip)) ctx.selectTrip(null);
+    } else {
+      ctx.selectTrip(down.trip);
+    }
+  }
+
+  function bindDepartures() {
+    window.addEventListener("pointerdown", onPressDown, true);
+    window.addEventListener("pointerup", onPressUp, true);
+    window.addEventListener("pointercancel", onPressUp, true);
+  }
+
   // --- page: no zoom, no scroll, let go of everything when the page goes away -----------
 
   // Safari ignores touch-action for pinches: stop its page zoom during a match.
@@ -516,6 +578,7 @@ export function initTouch(ctx) {
       buildControls();
       buildLayout();   // before the buttons: the "?" button opens its help card
       buildButtons();
+      bindDepartures();
       bottomEls.push(layout.sheet, controls.sprint);
     }
     layout.sheet.appendChild(stop);
@@ -534,6 +597,8 @@ export function initTouch(ctx) {
   function disable() {
     if (!active) return;
     active = false;
+    press = null;
+    ctx.selectTrip(null);
     if (controls) releaseAll();
     hud.appendChild(stop);   // back to where the desktop layout has it
     hud.classList.remove("expanded");

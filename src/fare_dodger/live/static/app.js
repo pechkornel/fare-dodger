@@ -63,6 +63,10 @@ const touchContext = {
   keys, sendKeys, send, setFollow, zoomBy, leaveMatch,
   isFollowing: () => follow,
   getMap: () => map,
+  // Tap a departure (touch): preview its line, then wait for it.
+  selectedTrip: () => selectedTrip,
+  selectTrip: (trip) => { selectedTrip = trip; },
+  waitForTrip,
   isPlaying: () => document.body.classList.contains("playing"),
 };
 let touch = null;        // the touch.js API once it is loaded
@@ -91,6 +95,8 @@ let pending = null;      // newest snapshot not drawn yet
 let pendingEvents = [];  // messages from every snapshot since the last frame
 let shownDepartures = []; // the departures on screen, for the 1-6 keys
 let hoverLine = null;      // "pattern:pos" of the departure under the mouse
+let selectedTrip = null;   // the departure tapped on touch, by trip (touch.js sets it). Not by
+                           // line: several trips of one pattern share "pattern:pos".
 const aheadPaths = new Map(); // "district:pattern:pos" -> the line ahead ([lat, lon] points)
 let aheadShown = null;     // what the "ahead" layer shows now
 let lastState = null;      // the player's state in the previous snapshot (walk, ride...)
@@ -841,17 +847,33 @@ function renderHud(s) {
   });
   shownDepartures = s.stop ? s.stop.departures : [];
   if (!s.stop) { $("stop").innerHTML = cafe; return; }
+  // A tapped departure that left, or that you now wait for, is no longer a preview.
+  if (selectedTrip && !s.stop.departures.some((d) => String(d.trip) === selectedTrip && !d.waiting)) {
+    selectedTrip = null;
+  }
   const rows = s.stop.departures.map((d, i) =>
-    `<div class="dep${d.waiting ? " waiting" : ""}${lineKey(d) === hoverLine ? " hover" : ""}" ` +
-    `data-line="${lineKey(d)}"><span class="key">${i + 1}</span>` +
+    `<div class="dep${d.waiting ? " waiting" : ""}` +
+    `${lineKey(d) === hoverLine || String(d.trip) === selectedTrip ? " hover" : ""}` +
+    `${String(d.trip) === selectedTrip ? " selected" : ""}" ` +
+    `data-line="${lineKey(d)}" data-trip="${d.trip}"><span class="key">${i + 1}</span>` +
     pill(d.mode, d.route) + arrow(d.bearing) +
     `<span class="headsign">${esc(d.headsign)}` +
     (d.via.length ? `<small>via ${d.via.map(esc).join(" · ")}</small>` : "") + "</span>" +
-    `<span class="in">${d.in_s <= 0 ? "now" : mmss(d.in_s / world.time_scale)}</span></div>`);
+    `<span class="in">${d.in_s <= 0 ? "now" : mmss(d.in_s / world.time_scale)}</span>` +
+    (String(d.trip) === selectedTrip ? '<span class="pick" role="button">Pick</span>' : "") + "</div>");
   const buy = s.wallet
     ? `<span class="chip" id="buy">${label("T · ", "")}🎫 ${world.ticket_price_ft} Ft</span>` : "";
   $("stop").innerHTML = cafe + `<h3><span>🚏 ${esc(s.stop.name)}</span>${buy}</h3>` +
     (rows.length ? rows.join("") : '<div class="muted">No departures soon.</div>');
+}
+
+// Wait for the departure on screen with this trip (the same message as keys 1 to 6).
+// Looked up now, not when the row was drawn: the list moves on every snapshot.
+function waitForTrip(trip) {
+  const index = shownDepartures.findIndex((d) => String(d.trip) === trip);
+  if (index < 0) return false;
+  send({ type: "wait", index, trip: shownDepartures[index].trip });
+  return true;
 }
 
 const lineKey = (d) => `${d.pattern}:${d.pos}`;
@@ -872,7 +894,9 @@ function renderAhead(s) {
   let want = null;
   let from = null;
   const deps = s.stop ? s.stop.departures : [];
-  const hovered = deps.find((d) => lineKey(d) === hoverLine);
+  const hovered = hoverLine
+    ? deps.find((d) => lineKey(d) === hoverLine)
+    : deps.find((d) => String(d.trip) === selectedTrip);
   const waited = deps.find((d) => d.waiting);
   const dep = hovered || waited;
   if (dep) want = { key: lineKey(dep), mode: dep.mode };
@@ -1105,7 +1129,10 @@ $("stop").addEventListener("pointerdown", (ev) => {
   if (ev.target.closest("#take-parcel")) send({ type: "use" });
 });
 // Hovering a departure draws where it goes.
+// Not on touch: a tap makes the browser fake mouse events, and the rows redrawn under the
+// finger fire more of them. Taps are handled by touch.js there.
 $("stop").addEventListener("mouseover", (ev) => {
+  if (document.body.classList.contains("touch")) { hoverLine = null; return; }
   hoverLine = ev.target.closest(".dep")?.dataset.line ?? null;
 });
 $("stop").addEventListener("mouseleave", () => { hoverLine = null; });
