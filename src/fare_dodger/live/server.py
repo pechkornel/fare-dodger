@@ -50,6 +50,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import math
+import mimetypes
 import os
 import random
 import secrets
@@ -69,6 +70,8 @@ from fare_dodger.live.game import AHEAD_M, Keys, LiveGame, Role, world_view
 from fare_dodger.live.match import District, Match, Team
 
 STATIC_DIR = Path(__file__).parent / "static"
+# Some platforms (the Windows registry) do not know the manifest type.
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 TICK_S = 0.05
 #: Longest real-time gap simulated in one tick (avoids jumps after a stall).
 MAX_TICK_S = 0.25
