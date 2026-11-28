@@ -55,6 +55,30 @@ const cam = { zoom: START_ZOOM, target: null };
 
 const markers = { vehicles: new Map(), hunters: [], player: null, dodger: null };
 
+// Touch: only on coarse pointers (phones, tablets), decided by the pointer, never by the
+// screen width. touch.js is loaded then and owns what is touch only. A tablet that gets a
+// keyboard and a trackpad switches back through the media query's change event.
+const coarse = window.matchMedia("(pointer: coarse)");
+const touchContext = {
+  keys, sendKeys, send, setFollow, zoomBy,
+  getMap: () => map,
+  isPlaying: () => document.body.classList.contains("playing"),
+};
+let touch = null;        // the touch.js API once it is loaded
+let touchLoading = null;
+
+async function applyPointer() {
+  document.body.classList.toggle("touch", coarse.matches);
+  if (coarse.matches) {
+    touchLoading ??= import("./touch.js").then((m) => { touch = m.initTouch(touchContext); });
+    await touchLoading;
+    if (coarse.matches) touch.enable();
+  } else if (touch) {
+    touch.disable();
+  }
+}
+coarse.addEventListener("change", applyPointer);
+
 // The main menu shows over the first district's map; a match starts from there.
 let leaving = false;     // closing the connection on purpose (back to the menu)
 let pending = null;      // newest snapshot not drawn yet
@@ -68,6 +92,7 @@ let nextBeat = 0;          // when the heartbeat sounds next (performance.now() 
 let lastPingS = null;
 
 function init() {
+  applyPointer();
   setupMinimap();
   showMenu();
   loadBackdrop();
@@ -76,6 +101,7 @@ function init() {
 
 function showMenu() {
   document.body.classList.add("in-menu");
+  document.body.classList.remove("playing");
   $("menu").hidden = false;
   $("overlay").hidden = true;
   $("countdown").hidden = true;
@@ -125,6 +151,7 @@ function enterGame() {
     $("lobby").hidden = true;
     $("menu").hidden = true;
     document.body.classList.remove("in-menu");
+    document.body.classList.add("playing");
   }
 }
 
@@ -145,12 +172,18 @@ function createMap(w) {
     minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, maxPitch: MAX_PITCH, maxBounds: MAP_BOUNDS,
     attributionControl: { compact: true },
     // Retina and 4K screens: the houses' shader runs per pixel, so cap the pixels drawn.
-    pixelRatio: Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
+    // Phones draw at 1: a 3x screen would be nine times the pixels.
+    pixelRatio: coarse.matches ? 1 : Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
     // Right-click drag (or Ctrl+drag) turns the map; the tilt still follows the zoom.
     dragRotate: true, pitchWithRotate: false, touchPitch: false, keyboard: false,
     scrollZoom: false, doubleClickZoom: false, boxZoom: false,
   });
-  map.on("dragstart", () => { dragging = true; setFollow(false); });
+  map.on("dragstart", (ev) => {
+    dragging = true;
+    // Two fingers (pinch, turn) keep following you: only a one-finger pan lets go.
+    if (ev.originalEvent?.touches?.length > 1) return;
+    setFollow(false);
+  });
   // The middle mouse button (pressing the scroll wheel) pings that spot for your team.
   map.on("mousedown", (ev) => {
     if (ev.originalEvent.button !== 1) return;
@@ -170,13 +203,20 @@ function createMap(w) {
   container.addEventListener("mousedown", () => { pressed = true; });
   container.addEventListener("touchstart", () => { pressed = true; }, { passive: true });
   window.addEventListener("mouseup", () => { pressed = false; });
-  window.addEventListener("touchend", () => { pressed = false; });
+  // A lifted finger is not the last one: only the fingers on the map count (a joystick
+  // finger elsewhere must not freeze the camera).
+  const onTouchEnd = (ev) => {
+    pressed = Array.from(ev.touches).some((t) => container.contains(t.target));
+  };
+  window.addEventListener("touchend", onTouchEnd);
+  window.addEventListener("touchcancel", onTouchEnd);
   container.addEventListener("contextmenu", (ev) => ev.preventDefault());
   map.on("zoom", (ev) => { if (ev.originalEvent) cam.zoom = map.getZoom(); }); // pinch
   map.getCanvasContainer().addEventListener("wheel", (ev) => {
     ev.preventDefault();
     zoomBy(-ev.deltaY * (ev.deltaMode ? 0.12 : 0.006));   // a wheel notch: about 0.6
   }, { passive: false });
+  touch?.sync();
   return new Promise((resolve) => map.on("load", () => {
     addOverlays();
     town = new ToyTown(map);
@@ -1319,10 +1359,12 @@ function edgeArrow(el, pointer, label, target, s) {
   if (!target) { el.hidden = true; return; }
   const box = map.getContainer().getBoundingClientRect();
   // The frame the arrow runs along: clear of the top bar and the bottom controls.
-  const left = 60;
-  const right = box.width - 60;
-  const top = 110;
-  const bottom = box.height - 120;
+  // On touch the frame follows the measured overlays (the map padding).
+  const pad = touch?.padding();
+  const left = pad ? pad.left + 24 : 60;
+  const right = box.width - (pad ? pad.right + 24 : 60);
+  const top = pad ? pad.top + 24 : 110;
+  const bottom = box.height - (pad ? pad.bottom + 24 : 120);
   // On screen? Zoomed in and tilted, a far point can lie beyond the horizon, where
   // project() returns nonsense; projecting back and comparing catches that.
   const p = map.project(lngLat(target));

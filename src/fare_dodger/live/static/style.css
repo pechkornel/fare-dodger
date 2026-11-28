@@ -377,7 +377,7 @@ body.in-menu #follow { display: none !important; }
   *, *::after { animation: none !important; transition: none !important; }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 640px) and (pointer: fine) {
   #help { display: none; }
   #hud { width: auto; right: 12px; }
   #feed { top: auto; bottom: 12px; }
@@ -387,3 +387,16 @@ body.in-menu #follow { display: none !important; }
   #jail-banner .title { font-size: 24px; }
   #jail-banner .clock { font-size: 40px; }
 }
+
+/* --- touch foundation (phones and tablets only: coarse pointer) ------------------------- */
+@media (pointer: coarse) {
+  html, body { overscroll-behavior: none; }
+  body { height: 100vh; height: 100dvh; }
+  #map { height: 100vh; height: 100dvh; }
+}
+/* No page scroll, page zoom or pull-to-refresh while a match is on screen. */
+body.touch.playing { touch-action: none; }
+/* Menu, lobby and result cards scroll inside themselves. */
+body.touch #menu .card, body.touch #lobby .card, body.touch #overlay .card {
+  touch-action: pan-y; max-height: 100vh; max-height: 100dvh; overflow-y: auto;
+  overscroll-behavior: contain; }
