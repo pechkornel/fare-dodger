@@ -411,7 +411,10 @@ body.touch.playing .joy-base.on { display: block; }
   position: fixed; z-index: 1050; touch-action: none; user-select: none;
   -webkit-user-select: none; -webkit-touch-callout: none;
   left: env(safe-area-inset-left, 0px); bottom: env(safe-area-inset-bottom, 0px);
-  width: 45vw; height: 40vh; height: 40dvh;
+  /* Portrait: left of the sprint button. Under a departures sheet it is only as tall as the
+     controls row (see the phone layout below). */
+  width: min(45vw, calc(100vw - 216px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  height: 40vh; height: 40dvh;
 }
 .joy-base {
   position: fixed; z-index: 1060; width: 120px; height: 120px; margin: -60px 0 0 -60px;
@@ -424,8 +427,8 @@ body.touch.playing .joy-base.on { display: block; }
 }
 .sprint-btn {
   position: fixed; z-index: 1100; width: 64px; height: 64px; padding: 0; border: 0;
-  right: calc(16px + env(safe-area-inset-right, 0px));
-  bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+  right: calc(144px + env(safe-area-inset-right, 0px));
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   border-radius: 50%; touch-action: none; user-select: none; -webkit-user-select: none;
   -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; --stamina: 100;
   /* The ring: stamina as a conic fill, the button face painted over its middle. */
@@ -444,15 +447,14 @@ body.touch.playing .joy-base.on { display: block; }
 
 /* --- touch buttons (built by touch.js, shown only while playing) ------------------------ */
 .touch-cluster, .ctx-btn, .hold-ring { display: none; }
-body.touch.playing .touch-cluster { display: flex; }
+body.touch.playing .touch-cluster { display: grid; }
 body.touch.playing .ctx-btn:not([hidden]) { display: flex; }
-/* A column down the right edge. The minimap steps left of it (task 6 lays the HUD out). */
+/* Top right: a 3 by 2 grid in portrait, one row in landscape. */
 .touch-cluster {
-  position: fixed; z-index: 1100; flex-direction: column; gap: 8px;
-  top: calc(12px + env(safe-area-inset-top, 0px));
+  position: fixed; z-index: 1100; grid-template-columns: repeat(3, 44px); gap: 4px;
+  top: calc(8px + env(safe-area-inset-top, 0px));
   right: calc(12px + env(safe-area-inset-right, 0px));
 }
-body.touch #minimap { right: calc(72px + env(safe-area-inset-right, 0px)); }
 .tb-btn, .ctx-btn {
   border: 3px solid var(--ink); background: var(--paper); color: var(--ink); padding: 0;
   font: inherit; box-shadow: 3px 3px 0 var(--ink); touch-action: manipulation;
@@ -460,26 +462,26 @@ body.touch #minimap { right: calc(72px + env(safe-area-inset-right, 0px)); }
   -webkit-tap-highlight-color: transparent;
 }
 .tb-btn {
-  width: 48px; height: 48px; border-radius: 14px; font-size: 22px; line-height: 1;
-  display: grid; place-items: center;
+  width: 44px; height: 44px; border-radius: 14px; font-size: 22px; line-height: 1;
+  display: grid; place-items: center; font-weight: 700;
 }
-.tb-btn svg { width: 28px; height: 28px; pointer-events: none; }
+.tb-btn svg { width: 26px; height: 26px; pointer-events: none; }
 .tb-btn:active, .ctx-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
-/* Ticket and coffee: left of the sprint button, stacked, clear of the joystick zone. */
+/* Ticket and coffee: a row above the controls row, right aligned (landscape: in the row). */
 .ctx-btn {
-  position: fixed; z-index: 1100; width: 68px; height: 60px; border-radius: 16px;
+  position: fixed; z-index: 1100; width: 58px; height: 56px; border-radius: 16px;
   flex-direction: column; align-items: center; justify-content: center; gap: 0;
-  right: calc(92px + env(safe-area-inset-right, 0px));
+  bottom: calc(120px + env(safe-area-inset-bottom, 0px));
 }
-.ctx-btn.ticket { bottom: calc(112px + env(safe-area-inset-bottom, 0px)); background: #d0ebff; }
-.ctx-btn.coffee { bottom: calc(180px + env(safe-area-inset-bottom, 0px)); background: #ffe8cc; }
+.ctx-btn.ticket { right: calc(12px + env(safe-area-inset-right, 0px)); background: #d0ebff; }
+.ctx-btn.coffee { right: calc(76px + env(safe-area-inset-right, 0px)); background: #ffe8cc; }
 .ctx-icon { font-size: 22px; line-height: 1.1; pointer-events: none; }
-.ctx-price { font-size: 13px; font-weight: 700; line-height: 1.1; pointer-events: none; }
-/* Follow me: just above the joystick zone, thumb sized. */
+.ctx-price { font-size: 12px; font-weight: 700; line-height: 1.1; pointer-events: none; }
+/* Follow me: thumb sized, above the joystick zone and above the departures sheet. */
 body.touch #follow {
-  min-height: 44px; padding: 8px 18px; font-size: 16px; touch-action: manipulation;
+  min-height: 44px; padding: 8px 14px; font-size: 16px; touch-action: manipulation;
   bottom: calc(40vh + 12px + env(safe-area-inset-bottom, 0px));
-  bottom: calc(40dvh + 12px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(max(40dvh + env(safe-area-inset-bottom, 0px), var(--sheet-top, 0px)) + 12px);
 }
 /* Long press: no iOS callout or text selection on the map. */
 body.touch #map, body.touch #map * {
@@ -499,10 +501,258 @@ body.touch.playing .hold-ring.on { display: block; animation: hold-fill 0.5s lin
   25% { opacity: 1; }
   100% { --hold: 100%; opacity: 1; }
 }
-/* Short screens (a phone on its side): the cluster is a row, so it stays above the sprint
-   button, and the minimap moves under it. */
+
+/* --- phone layout (portrait first, landscape below) ------------------------------------- */
+/* Everything here sits under body.touch or a coarse pointer, so a desktop is untouched.
+   Portrait 390x844, from the top: top bar (scores) with the button grid at its right, the HUD
+   strip, then the map; feed, minimap and attribution hang under the strip; at the bottom the
+   departures sheet above the controls row (joystick zone left, sprint, ride toggle right). */
+@media (pointer: coarse) {
+  :root {
+    --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px);
+  }
+}
+body.touch { --strip-bottom: 180px; }
+body.touch #help { display: none; }
+
+/* Top bar: scores and the round timer, left of the button grid. */
+body.touch #topbar {
+  left: calc(12px + var(--sal)); top: calc(8px + var(--sat)); transform: none;
+  width: calc(100vw - 24px - var(--sal) - var(--sar) - 140px - 8px); height: 92px;
+  padding: 4px 8px; gap: 4px 8px; flex-wrap: wrap; justify-content: center;
+  align-content: center; border-radius: 16px;
+}
+body.touch #topbar .team { display: flex; flex-direction: column; align-items: center;
+  font-size: 12px; line-height: 1.1; min-width: 0; }
+body.touch #topbar .bots { flex-direction: column-reverse; }
+body.touch #topbar .team b { font-size: 26px; line-height: 1.05; }
+body.touch #topbar .timer { flex: 1 1 76px; max-width: 120px; min-width: 0; padding: 2px 6px; }
+body.touch #topbar .timer b { font-size: 26px; }
+body.touch #topbar .timer small { font-size: 12px; max-width: 100%; overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis; }
+body.touch #topbar .threat { font-size: 14px; padding: 1px 10px; }
+
+/* HUD: one compact strip (role, money, tickets, radar, then the status line). Tap to unfold. */
+body.touch #hud {
+  top: calc(var(--sat) + 106px); left: calc(12px + var(--sal)); right: calc(12px + var(--sar));
+  width: auto; max-width: none; padding: 6px 10px; border-radius: 16px; cursor: pointer;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+body.touch #hud::after { content: "\25BE"; position: absolute; right: 12px; bottom: 4px;
+  font-size: 14px; color: var(--muted); }
+body.touch #hud.expanded::after { content: "\25B4"; }
+body.touch #hud .logo, body.touch #hud .clock-row, body.touch #hud .district,
+body.touch #hud #nearest, body.touch #hud #round, body.touch #hud #ping-in { display: none; }
+body.touch #hud .round-row { font-size: 14px; }
+body.touch #hud .chip { font-size: 14px; padding: 1px 8px; }
+body.touch #hud .wallet { margin: 0; gap: 6px; }
+body.touch #hud .ping-row { margin: 0; flex: 1 1 56px; min-width: 56px; font-size: 14px; gap: 4px; }
+body.touch #hud #radar-label .rl { display: none; }
+body.touch #hud.expanded #radar-label .rl { display: inline; }
+body.touch #hud .bar { height: 10px; }
+body.touch #hud #status { flex: 1 0 100%; margin: 0; padding: 2px 24px 2px 8px; font-size: 14px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.touch #hud #status br { display: none; }
+body.touch #hud .pill { font-size: 14px; line-height: 20px; }
+body.touch #hud.expanded { display: block; z-index: 1200; }
+body.touch #hud.expanded .district { display: block; font-size: 14px; }
+body.touch #hud.expanded .clock-row { display: flex; }
+body.touch #hud.expanded #nearest { display: block; font-size: 14px; }
+body.touch #hud.expanded #ping-in { display: inline; }
+body.touch #hud.expanded .ping-row { margin: 6px 0; }
+body.touch #hud.expanded .wallet { margin: 6px 0; }
+body.touch #hud.expanded #status { white-space: normal; margin: 6px 0 0; padding-right: 10px; }
+body.touch #hud.expanded #status br { display: inline; }
+
+/* Departures sheet: #stop moves in here (touch.js). Stop, café and package info. */
+.sheet, .mini-icon, .help-card { display: none; }
+body.touch.playing.has-sheet .sheet { display: flex; flex-direction: column; }
+.sheet {
+  position: fixed; z-index: 1100; left: calc(12px + var(--sal)); right: calc(12px + var(--sar));
+  bottom: calc(var(--sab) + 116px); padding: 0 10px 8px; border-radius: 18px;
+}
+body.touch.has-ctx .sheet { bottom: calc(var(--sab) + 184px); }
+.sheet.folded { padding-bottom: 0; }
+.sheet-handle { position: relative; display: flex; align-items: center; justify-content: space-between;
+  width: 100%; min-height: 44px; padding: 0 2px; border: 0; background: none; color: var(--ink);
+  font: inherit; font-weight: 700; font-size: 14px; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent; }
+.sheet-handle .grip { position: absolute; left: 50%; top: 8px; width: 44px; height: 5px;
+  margin-left: -22px; border-radius: 3px; background: rgba(43, 33, 24, 0.35); }
+.sheet-caret { font-size: 16px; }
+.sheet .stop { max-height: min(196px, calc(100dvh - 520px)); overflow-y: auto;
+  overscroll-behavior: contain; touch-action: pan-y; }
+.sheet.folded .stop { display: none; }
+.sheet .stop h3 { margin: 0 0 4px; font-size: 15px; min-height: 36px; }
+.sheet .stop h3 .chip { font-size: 14px; min-height: 44px; padding: 0 14px;
+  touch-action: manipulation; }
+.sheet .dep { grid-template-columns: 64px 24px 1fr auto; min-height: 48px; padding: 4px 6px;
+  gap: 8px; }
+.sheet .dep .key { display: none; }
+.sheet .dep .headsign small { font-size: 12px; }
+.sheet .pill { font-size: 14px; line-height: 22px; min-width: 40px; }
+
+/* Controls row: joystick zone left (short while the sheet is up), sprint, ride toggle right. */
+body.touch.has-sheet .joy-zone { height: 112px; }
+body.touch #ride-toggle {
+  right: calc(12px + var(--sar)); bottom: calc(20px + var(--sab)); width: 124px; height: 76px;
+  min-width: 0; padding: 6px 8px; border-radius: 18px; flex-direction: column;
+  justify-content: center; align-items: center; gap: 2px; touch-action: manipulation;
+}
+body.touch #ride-toggle .track { width: 56px; height: 28px; }
+body.touch #ride-toggle .knob { top: 1px; left: 1px; width: 18px; height: 18px; border-width: 2px; }
+body.touch #ride-toggle.on .knob { left: 31px; }
+body.touch #ride-toggle.off-req .knob { left: 1px; }
+body.touch #ride-toggle .label { align-items: center; text-align: center; }
+body.touch #ride-toggle .label b { font-size: 14px; letter-spacing: 0; white-space: nowrap; }
+body.touch #ride-toggle .label small { display: none; }
+
+/* Minimap: 112 px under the strip, tap to grow to 200, tap again to fold to an icon. */
+body.touch #minimap { right: calc(12px + var(--sar)); top: calc(var(--strip-bottom) + 8px);
+  width: 112px; height: 112px; z-index: 1100; cursor: pointer; touch-action: manipulation; }
+body.touch[data-mini="big"] #minimap { width: 200px; height: 200px; }
+body.touch[data-mini="icon"] #minimap { display: none; }
+body.touch.playing[data-mini="icon"] .mini-icon { display: grid; }
+.mini-icon { position: fixed; z-index: 1100; right: calc(12px + var(--sar));
+  top: calc(var(--strip-bottom) + 8px); width: 48px; height: 48px; border-radius: 14px;
+  border: 3px solid var(--ink); background: var(--paper); box-shadow: 3px 3px 0 var(--ink);
+  font-size: 22px; line-height: 1; place-items: center; padding: 0; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent; }
+
+/* Attribution: a 44 px button under the strip, left (the bottom corners belong to the controls). */
+body.touch .maplibregl-ctrl-bottom-right { bottom: auto; right: auto; left: calc(4px + var(--sal));
+  top: calc(var(--strip-bottom) + 4px); }
+body.touch .maplibregl-ctrl-attrib.maplibregl-compact { min-width: 44px; min-height: 44px;
+  margin: 0; padding: 0; background: transparent; }
+body.touch .maplibregl-ctrl-attrib-button { width: 44px; height: 44px; background-repeat: no-repeat;
+  background-position: center; background-color: var(--paper); border: 2px solid var(--ink);
+  border-radius: 50%; box-shadow: 2px 2px 0 var(--ink); }
+/* The text opens on a tap of the button (touch.js toggles .attr-open), never by itself. */
+body.touch .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { display: none; }
+body.touch .maplibregl-ctrl-attrib.attr-open { background: var(--paper); border-radius: 22px;
+  border: 2px solid var(--ink); }
+body.touch .maplibregl-ctrl-attrib.attr-open.maplibregl-compact .maplibregl-ctrl-attrib-inner {
+  display: block;
+  padding: 0 6px 0 14px; line-height: 40px; font-size: 12px; }
+
+/* Feed: two toasts, narrow, under the strip. */
+body.touch #feed { top: calc(var(--strip-bottom) + 8px); right: auto;
+  left: calc(52px + var(--sal)); width: calc(100vw - 52px - 128px - var(--sal) - var(--sar)); gap: 6px; }
+body.touch .toast { padding: 6px 10px; font-size: 14px; border-radius: 14px;
+  animation: pop 0.35s ease-out, fade 4s forwards; }
+
+/* Banners fit 390 px. */
+body.touch #burst-text { font-size: 30px; padding: 56px 58px; max-width: calc(100vw - 24px); }
+body.touch #burst.caught #burst-text { font-size: 24px; }
+body.touch #jail-banner { top: calc(var(--strip-bottom) + 8px);
+  width: calc(100vw - 24px - var(--sal) - var(--sar)); max-width: 360px; padding: 8px 12px; }
+body.touch #jail-banner.me { padding: 10px 14px; }
+body.touch #jail-banner .title { font-size: 26px; }
+body.touch #jail-banner .clock { font-size: 42px; }
+body.touch #jail-banner .where { font-size: 14px; }
+body.touch #countdown .number { font-size: 96px; -webkit-text-stroke: 4px var(--ink);
+  text-shadow: 6px 6px 0 var(--ink); }
+body.touch #countdown .what { max-width: calc(100vw - 32px); font-size: 16px; text-align: center; }
+body.touch .edge-arrow #goal-dist, body.touch .edge-arrow #ping-dist { font-size: 14px; }
+
+/* Help card (the "?" button). */
+body.touch.playing .help-card:not([hidden]) { position: fixed; inset: 0; z-index: 2100;
+  display: grid; place-items: end center; background: rgba(43, 33, 24, 0.45);
+  padding: 0 calc(12px + var(--sar)) calc(12px + var(--sab)) calc(12px + var(--sal)); }
+.help-body { width: 100%; max-width: 440px; padding: 16px 18px; text-align: center;
+  font-size: 16px; line-height: 1.4; box-shadow: 6px 6px 0 var(--ink); }
+.help-body p { margin: 8px 0 12px; }
+.help-ok { min-height: 48px; width: 100%; border: 3px solid var(--ink); border-radius: 14px;
+  background: var(--player); color: #fff; font: inherit; font-weight: 700; font-size: 17px;
+  box-shadow: var(--shadow); touch-action: manipulation; }
+
+/* The "How to play" controls line: one version per input. */
+.how .touch-only { display: none; }
+body.touch .how .touch-only { display: list-item; }
+body.touch .how .desk-only { display: none; }
+
+/* Menu, lobby and result cards: full-width cards at the bottom (thumb reach), 48 px buttons. */
+body.touch #menu, body.touch #lobby, body.touch #overlay { place-items: end center; }
+body.touch .card {
+  width: 100%; max-width: none; border-radius: 22px 22px 0 0; border-bottom-width: 0;
+  padding: 16px calc(16px + var(--sar)) calc(16px + var(--sab)) calc(16px + var(--sal));
+  box-shadow: 0 -4px 0 var(--ink); max-height: calc(100dvh - var(--sat) - 12px);
+}
+body.touch .card button { min-height: 48px; font-size: 16px; touch-action: manipulation; }
+body.touch .menu-logo { font-size: 44px; }
+body.touch .menu-sub { margin: 4px 0 12px; }
+body.touch .card input { min-height: 48px; font-size: 16px; }
+body.touch .menu-row { flex-wrap: wrap; }
+body.touch .menu-row span { flex: 1 0 100%; margin: 0; text-align: left; }
+body.touch .menu-row button { flex: 1 1 0; min-width: 0; padding: 9px 8px; }
+body.touch .menu-row input { min-width: 0; }
+body.touch .how summary { min-height: 44px; display: flex; align-items: center; }
+body.touch .lobby-code { font-size: 48px; }
+body.touch .lobby-team { min-width: 0; padding: 8px; font-size: 14px; overflow-wrap: anywhere; }
+body.touch .lobby-note { font-size: 14px; margin: 6px 0; }
+body.touch .lobby-buttons { flex-direction: column; }
+body.touch .lobby-buttons button { width: 100%; margin-top: 0; }
+body.touch #start-game { order: -1; }
+body.touch #leave-lobby { order: 2; }
+body.touch #again, body.touch #to-menu { width: 100%; margin-top: 8px; }
+body.touch .card h1 { font-size: 30px; }
+body.touch .big-emoji { font-size: 52px; }
+
+/* --- landscape phones (844x390): safe areas left and right, sheet as a right column -------- */
 @media (pointer: coarse) and (max-height: 480px) {
-  .touch-cluster { flex-direction: row; }
-  body.touch #minimap { top: calc(72px + env(safe-area-inset-top, 0px));
-    right: calc(12px + env(safe-area-inset-right, 0px)); }
+  body.touch { --strip-bottom: 90px; }
+  .touch-cluster { grid-template-columns: repeat(5, 44px); }
+  body.touch #topbar { left: calc(352px + var(--sal)); width: 236px; height: 52px;
+    flex-wrap: nowrap; padding: 2px 8px; gap: 8px; }
+  body.touch #topbar .team { font-size: 0; }
+  body.touch #topbar .team b { font-size: 24px; }
+  body.touch #topbar .team #them-name { display: none; }
+  body.touch #topbar .timer { flex: 0 1 auto; min-width: 66px; max-width: 100px; }
+  body.touch #topbar .timer b { font-size: 22px; }
+  body.touch #topbar .threat { padding: 0 6px; flex: none; }
+  body.touch #hud { top: calc(8px + var(--sat)); right: auto; width: 330px; }
+  body.touch #hud.expanded { width: 330px; }
+  body.touch #feed { top: calc(var(--sat) + 66px); left: calc(352px + var(--sal)); width: 236px; }
+  body.touch .toast { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.touch #minimap, .mini-icon { right: auto; left: calc(12px + var(--sal)); }
+  body.touch .maplibregl-ctrl-bottom-right { left: calc(132px + var(--sal)); }
+  /* Sheet: a column on the right, above sprint and the ride toggle. */
+  .sheet, body.touch.has-ctx .sheet { left: auto; width: 300px; right: calc(12px + var(--sar));
+    bottom: calc(var(--sab) + 104px); }
+  .sheet .stop { max-height: min(196px, calc(100dvh - 214px - var(--sat) - var(--sab))); }
+  /* Controls: joystick left, sprint far right, ride toggle and ticket and coffee left of it. */
+  .sprint-btn { right: calc(12px + var(--sar)); }
+  body.touch #ride-toggle { right: calc(84px + var(--sar)); }
+  .ctx-btn { bottom: calc(24px + var(--sab)); }
+  .ctx-btn.ticket { right: calc(216px + var(--sar)); }
+  .ctx-btn.coffee { right: calc(280px + var(--sar)); }
+  .joy-zone { width: 40vw; height: 40dvh; }
+  body.touch.has-sheet .joy-zone { height: 40dvh; }
+  body.touch #follow { bottom: calc(20px + var(--sab)); }
+  body.touch #countdown .number { font-size: 72px; }
+  body.touch #burst-text { font-size: 26px; padding: 44px 48px; }
+  /* Cards: two columns where the menu would be taller than the screen. */
+  body.touch .menu-card { display: grid; grid-template-columns: 1fr 1.25fr; column-gap: 20px;
+    align-items: start; text-align: left; padding-top: 12px; }
+  body.touch .menu-logo { grid-column: 1; font-size: 40px; }
+  body.touch .menu-sub { grid-column: 1; margin: 2px 0 8px; }
+  body.touch .menu-card .field { grid-column: 1; margin: 0; }
+  body.touch .menu-card .menu-buttons { grid-column: 2; grid-row: 1 / span 4; gap: 8px; }
+  body.touch .menu-card #menu-error { grid-column: 1 / -1; margin: 6px 0 0; }
+  body.touch .menu-card .how { grid-column: 1 / -1; margin-top: 4px; }
+  body.touch .menu-row span { flex: 1 0 100%; font-size: 14px; }
+  body.touch .menu-row { gap: 4px 8px; }
+  body.touch .lobby-card { padding-top: 10px; }
+  body.touch .lobby-code { font-size: 38px; letter-spacing: 6px; }
+  body.touch .lobby-note { display: none; }
+  body.touch .lobby-teams { margin: 8px 0 4px; }
+  body.touch .lobby-buttons { flex-direction: row; }
+  body.touch .lobby-buttons button { flex: 1 1 0; width: auto; }
+  body.touch .big-emoji { font-size: 36px; }
+  body.touch .card h1 { font-size: 24px; margin: 2px 0 4px; }
+  body.touch #overlay .card p { margin: 4px 0; }
+  body.touch #overlay .card { padding-top: 10px; }
+  body.touch #overlay #again, body.touch #overlay #to-menu { width: auto; min-width: 46%; }
 }

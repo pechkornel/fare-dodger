@@ -46,11 +46,18 @@ export function stickSector(dx, dy, current) {
 export function initTouch(ctx) {
   let active = false;
   let observer = null;
-  const padding = { top: 0, right: 0, bottom: 0, left: 0 };
+  const padding = { top: 0, right: 0, bottom: 0, left: 0 };   // what the map is padded by
+  const frame = { top: 0, right: 0, bottom: 0, left: 0 };     // the same, plus the sheet column
   // Elements whose size sets the map padding. Later tasks push their own with
   // `padTop(el)` or `padBottom(el)`; hidden ones (zero height) are ignored.
-  const topEls = [document.getElementById("topbar")];
+  const hud = document.getElementById("hud");
+  const stop = document.getElementById("stop");
+  const minimap = document.getElementById("minimap");
+  const topEls = [document.getElementById("topbar"), hud, minimap];
   const bottomEls = [document.getElementById("ride-toggle")];
+  const phoneLandscape = window.matchMedia("(max-height: 480px)");
+  let hudFoldedBottom = 0;   // the HUD strip's bottom edge while it is folded
+  let layout = null;         // sheet, minimap icon and help card, built on first enable()
   const releaseHooks = [];   // called when every held input must let go (screen lock, hide)
   let controls = null;       // joystick and sprint elements, built on first enable()
 
@@ -66,6 +73,14 @@ export function initTouch(ctx) {
       bindLongPress(map);
     }
     showBearing();
+    // The attribution is a 44 px "i" button that opens its text on a tap (MapLibre's own
+    // open state is overridden in CSS: it opens by itself until the first gesture).
+    const attr = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
+    if (attr && !attr.dataset.touchBound) {
+      attr.dataset.touchBound = "1";
+      attr.querySelector(".maplibregl-ctrl-attrib-button")
+        ?.addEventListener("click", () => attr.classList.toggle("attr-open"));
+    }
     if (active) {
       map.touchZoomRotate.enable({ around: "center" });   // pinch zooms around you
       map.setPixelRatio(PHONE_PIXEL_RATIO);
@@ -79,15 +94,23 @@ export function initTouch(ctx) {
   // Measures the overlays and pads the map so the player (the map centre) stays in the gap.
   function updatePadding() {
     const map = ctx.getMap();
+    if (active && layout) measureLayout();
     if (!map) return;
     const next = { top: 0, right: 0, bottom: 0, left: 0 };
+    let sheetColumn = 0;
     if (active) {
       const height = map.getContainer().clientHeight;
       for (const el of topEls) {
         const r = el.getBoundingClientRect();
-        if (r.height > 0) next.top = Math.max(next.top, Math.ceil(r.bottom));
+        // The HUD strip unfolds over the map without moving the player.
+        const bottom = el === hud ? hudFoldedBottom : r.bottom;
+        // The minimap only counts when it is big enough to reach the player.
+        if (el === minimap && document.body.dataset.mini !== "big") continue;
+        if (r.height > 0) next.top = Math.max(next.top, Math.ceil(bottom));
       }
       for (const el of bottomEls) {
+        // Landscape: the sheet is a column on the right, not a layer under the player.
+        if (layout && el === layout.sheet && phoneLandscape.matches) continue;
         const r = el.getBoundingClientRect();
         if (r.height > 0) next.bottom = Math.max(next.bottom, Math.ceil(height - r.top));
       }
@@ -99,6 +122,12 @@ export function initTouch(ctx) {
         next.bottom = Math.floor(next.bottom * k);
       }
     }
+    // In landscape the sheet is a column on the right: the edge arrows stay left of it.
+    if (active && layout && phoneLandscape.matches) {
+      const r = layout.sheet.getBoundingClientRect();
+      if (r.height > 0) sheetColumn = Math.ceil(window.innerWidth - r.left);
+    }
+    Object.assign(frame, next, { right: sheetColumn });
     if (Object.keys(next).every((k) => next[k] === padding[k])) return;
     Object.assign(padding, next);
     map.setPadding({ ...next });
@@ -109,6 +138,21 @@ export function initTouch(ctx) {
     observer = new ResizeObserver(updatePadding);
     for (const el of [...topEls, ...bottomEls]) observer.observe(el);
     observer.observe(document.body);
+  }
+
+  // CSS variables the layout needs: where the HUD strip ends (the feed, minimap and banners
+  // hang under it) and how high the sheet reaches (the follow button sits above it).
+  function measureLayout() {
+    const body = document.body;
+    if (!hud.classList.contains("expanded")) {
+      const r = hud.getBoundingClientRect();
+      if (r.height > 0) hudFoldedBottom = r.bottom;
+    }
+    if (hudFoldedBottom > 0) body.style.setProperty("--strip-bottom", `${Math.ceil(hudFoldedBottom)}px`);
+    const sr = layout.sheet.getBoundingClientRect();
+    body.style.setProperty("--sheet-top", sr.height > 0
+      ? `${Math.ceil(window.innerHeight - sr.top)}px` : "0px");
+    applyMini();
   }
 
   function padTop(el) { topEls.push(el); if (active) { observer.observe(el); updatePadding(); } }
@@ -176,9 +220,12 @@ export function initTouch(ctx) {
       zone.setPointerCapture(ev.pointerId);
       const box = zone.getBoundingClientRect();
       // Keep the whole base inside the zone, even when the thumb lands at its edge.
+      // (A short zone, under a departures sheet, is lower than the base: centre it.)
+      const lo = box.top + STICK_RADIUS;
+      const hi = box.bottom - STICK_RADIUS;
       center = {
         x: Math.min(Math.max(ev.clientX, box.left + STICK_RADIUS), box.right - STICK_RADIUS),
-        y: Math.min(Math.max(ev.clientY, box.top + STICK_RADIUS), box.bottom - STICK_RADIUS),
+        y: lo > hi ? (box.top + box.bottom) / 2 : Math.min(Math.max(ev.clientY, lo), hi),
       };
       base.style.left = `${center.x}px`;
       base.style.top = `${center.y}px`;
@@ -285,6 +332,12 @@ export function initTouch(ctx) {
     }
     showSound();
 
+    // The "?" button: how the controls work (the keyboard help bar is hidden on touch).
+    const help = button("tb-btn", "Help", cluster);
+    help.textContent = "?";
+    help.classList.add("help-btn");
+    help.addEventListener("click", () => { layout.helpCard.hidden = !layout.helpCard.hidden; });
+
     // Ticket and coffee, next to the ride toggle. They show only where they apply.
     const ticket = button("ctx-btn ticket", "Buy a ticket", document.body);
     const coffee = button("ctx-btn coffee", "Buy a coffee", document.body);
@@ -309,6 +362,76 @@ export function initTouch(ctx) {
       if (price != null) btn.lastChild.textContent = `${price} Ft`;
     }
     icons.showSound();
+    document.body.classList.toggle("has-ctx", ticket != null || coffee != null);
+  }
+
+  // --- phone layout: departures sheet, HUD strip, minimap sizes, help card ----------------
+
+  const HELP_TEXT = "Left thumb: move · hold ⚡ to sprint · tap a departure to see it, " +
+    "tap again to wait · long press the map to ping · pinch to zoom, two fingers to turn";
+
+  // The minimap is small, big (portrait only) or folded to an icon. Landscape starts folded.
+  let miniChoice = null;
+  function miniMode() {
+    const land = phoneLandscape.matches;
+    const mode = miniChoice ?? (land ? "icon" : "small");
+    return land && mode === "big" ? "small" : mode;
+  }
+  function applyMini() { document.body.dataset.mini = miniMode(); }
+
+  function buildLayout() {
+    // Stop, café and package info in a bottom sheet (a column on the right in landscape).
+    // #stop is moved in here while touch is on, and back into the HUD when it is off.
+    const sheet = el("div", "sheet panel", document.body);
+    const handle = button("sheet-handle", "Fold or unfold the stop info", sheet);
+    el("span", "sheet-title", handle).textContent = "\u{1F68F} Stop info";
+    el("i", "grip", handle);
+    el("span", "sheet-caret", handle).textContent = "▾";
+    handle.addEventListener("click", () => {
+      const folded = sheet.classList.toggle("folded");
+      handle.setAttribute("aria-expanded", String(!folded));
+      handle.lastChild.textContent = folded ? "▴" : "▾";
+      updatePadding();
+    });
+    handle.setAttribute("aria-expanded", "true");
+
+    // Minimap: tap to grow, tap again to fold to an icon, tap the icon to bring it back.
+    const miniIcon = button("mini-icon", "Show the minimap", document.body);
+    miniIcon.textContent = "\u{1F5FA}";
+    minimap.addEventListener("click", () => {
+      if (!active) return;
+      miniChoice = miniMode() === "small" && !phoneLandscape.matches ? "big" : "icon";
+      updatePadding();
+    });
+    miniIcon.addEventListener("click", () => { miniChoice = "small"; updatePadding(); });
+
+    // HUD strip: tap to unfold the full HUD, tap again to fold.
+    hud.addEventListener("click", () => {
+      if (!active) return;
+      hud.classList.toggle("expanded");
+      updatePadding();
+    });
+
+    // Help card.
+    const helpCard = el("div", "help-card", document.body);
+    helpCard.hidden = true;
+    const body = el("div", "panel help-body", helpCard);
+    el("b", "", body).textContent = "Controls";
+    el("p", "", body).textContent = HELP_TEXT;
+    const ok = button("help-ok", "Close help", body);
+    ok.textContent = "Got it";
+    helpCard.addEventListener("click", () => { helpCard.hidden = true; });
+
+    new MutationObserver(syncSheet).observe(stop, { childList: true });
+    layout = { sheet, helpCard, miniIcon };
+  }
+
+  // The sheet shows while #stop has something in it.
+  function syncSheet() {
+    const has = active && stop.childElementCount > 0;
+    if (document.body.classList.contains("has-sheet") === has) return;
+    document.body.classList.toggle("has-sheet", has);
+    updatePadding();
   }
 
   function showBearing() {
@@ -389,7 +512,15 @@ export function initTouch(ctx) {
   function enable() {
     if (active) return;
     active = true;
-    if (!controls) { buildControls(); buildButtons(); }
+    if (!controls) {
+      buildControls();
+      buildLayout();   // before the buttons: the "?" button opens its help card
+      buildButtons();
+      bottomEls.push(layout.sheet, controls.sprint);
+    }
+    layout.sheet.appendChild(stop);
+    syncSheet();
+    phoneLandscape.addEventListener("change", updatePadding);
     document.addEventListener("gesturestart", onGesture);
     document.addEventListener("gesturechange", onGesture);
     document.addEventListener("visibilitychange", onVisibility);
@@ -404,6 +535,12 @@ export function initTouch(ctx) {
     if (!active) return;
     active = false;
     if (controls) releaseAll();
+    hud.appendChild(stop);   // back to where the desktop layout has it
+    hud.classList.remove("expanded");
+    layout.helpCard.hidden = true;
+    for (const name of ["has-sheet", "has-ctx"]) document.body.classList.remove(name);
+    delete document.body.dataset.mini;
+    phoneLandscape.removeEventListener("change", updatePadding);
     document.removeEventListener("gesturestart", onGesture);
     document.removeEventListener("gesturechange", onGesture);
     document.removeEventListener("visibilitychange", onVisibility);
@@ -419,6 +556,7 @@ export function initTouch(ctx) {
     onRelease: (hook) => releaseHooks.push(hook),
     isActive: () => active,
     // The map padding while touch is on, else null (desktop keeps its fixed numbers).
-    padding: () => (active ? padding : null),
+    // (`right` is the width of the sheet column in landscape: it only bounds the edge arrows.)
+    padding: () => (active ? frame : null),
   };
 }

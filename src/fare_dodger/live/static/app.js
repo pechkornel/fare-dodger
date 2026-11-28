@@ -752,7 +752,9 @@ function renderHud(s) {
   const coffee = s.coffee || {};
   $("boost").hidden = coffee.boost_s == null;
   if (coffee.boost_s != null) $("boost-s").textContent = mmss(coffee.boost_s / world.time_scale);
-  $("radar-label").textContent = hunter ? "📡 next report" : "🤠 radar";
+  // (The word sits in a span so the phone's HUD strip can show the emoji alone.)
+  $("radar-label").innerHTML = hunter
+    ? '📡<span class="rl"> next report</span>' : '🤠<span class="rl"> radar</span>';
   const frac = 1 - s.next_ping_s / world.ping_every_s;
   $("ping-bar").style.width = `${Math.min(100, Math.max(0, frac * 100))}%`;
   $("ping-in").textContent = mmss(s.next_ping_s / world.time_scale);
@@ -790,7 +792,7 @@ function renderHud(s) {
     status = `Riding ${pill(r.mode, r.route)} ${arrow(r.bearing)} ${esc(r.headsign)}<br>` +
       `<span class="muted">Next: <b>${esc(r.next_stop)}</b>${then ? `, then ${then}` : ""}` +
       `${ticket}` +
-      (r.alight_at ? ` · off at ${esc(r.alight_at)}` : " · E to get off") + "</span>";
+      (r.alight_at ? ` · off at ${esc(r.alight_at)}` : label(" · E to get off", " · tap the switch to get off")) + "</span>";
   } else if (s.held_s !== null && s.jailed) {
     held = true;
     status = `🚔 In jail at ${esc(s.jail.name)}… <b>${mmss(s.held_s / world.time_scale)}</b><br>` +
@@ -805,7 +807,7 @@ function renderHud(s) {
       '<span class="muted">Stand still. Keep an eye out for Bounty Hunters!</span>';
   } else if (s.waiting) {
     status = `Waiting for ${esc(s.waiting.route)} → ${esc(s.waiting.headsign)} ` +
-      `<span class="muted">(${mmss(s.waiting.in_s / world.time_scale)}, E to cancel)</span>` +
+      `<span class="muted">(${mmss(s.waiting.in_s / world.time_scale)}, ${label("E to cancel", "tap the switch to cancel")})</span>` +
       (s.wallet && !s.wallet.tickets ? '<br><span class="danger">No ticket: risky!</span>' : "");
   } else {
     status = (coffee.boost_s != null ? "☕ Running on coffee" : "On foot") +
@@ -821,13 +823,13 @@ function renderHud(s) {
       `${metres(d.distance_m)} · +${d.reward} Ft</div>`;
   } else if (s.package_here) {
     const p = s.package_here;
-    parcel = `<h3><span>📦 A package</span><span class="chip" id="take-parcel">E · ` +
+    parcel = `<h3><span>📦 A package</span><span class="chip" id="take-parcel">${label("E · ", "Take · ")}` +
       `+${p.reward} Ft</span></h3>` +
       `<div>→ ${landmarkIcon(p.kind)} ${destination(p)} · ${metres(p.distance_m)}</div>`;
   }
   const cafe = parcel + (coffee.cafe && coffee.brewing_s == null
     ? `<h3><span>☕ ${esc(coffee.cafe)}</span>` +
-      `<span class="chip" id="coffee">C · ☕ ${world.coffee_price_ft} Ft</span></h3>` +
+      `<span class="chip" id="coffee">${label("C · ", "")}☕ ${world.coffee_price_ft} Ft</span></h3>` +
       `<div class="muted">Runs you almost bus-fast for ` +
       `${mmss(world.coffee_boost_s / world.time_scale)}.</div>`
     : "");
@@ -847,7 +849,7 @@ function renderHud(s) {
     (d.via.length ? `<small>via ${d.via.map(esc).join(" · ")}</small>` : "") + "</span>" +
     `<span class="in">${d.in_s <= 0 ? "now" : mmss(d.in_s / world.time_scale)}</span></div>`);
   const buy = s.wallet
-    ? `<span class="chip" id="buy">T · 🎫 ${world.ticket_price_ft} Ft</span>` : "";
+    ? `<span class="chip" id="buy">${label("T · ", "")}🎫 ${world.ticket_price_ft} Ft</span>` : "";
   $("stop").innerHTML = cafe + `<h3><span>🚏 ${esc(s.stop.name)}</span>${buy}</h3>` +
     (rows.length ? rows.join("") : '<div class="muted">No departures soon.</div>');
 }
@@ -970,8 +972,10 @@ function toast(kind, text) {
   el.className = `toast ${kind}`;
   el.textContent = text;
   $("feed").prepend(el);
-  setTimeout(() => el.remove(), 6000);
-  while ($("feed").children.length > 5) $("feed").lastChild.remove();
+  // Phones: 4 s each and at most 2 at a time (the screen is small).
+  const phone = document.body.classList.contains("touch");
+  setTimeout(() => el.remove(), phone ? 4000 : 6000);
+  while ($("feed").children.length > (phone ? 2 : 5)) $("feed").lastChild.remove();
 }
 
 function burst(kind, text = null, ms = 1600) {
@@ -1381,10 +1385,10 @@ function edgeArrow(el, pointer, label, target, s) {
   // The frame the arrow runs along: clear of the top bar and the bottom controls.
   // On touch the frame follows the measured overlays (the map padding).
   const pad = touch?.padding();
-  const left = pad ? pad.left + 24 : 60;
-  const right = box.width - (pad ? pad.right + 24 : 60);
-  const top = pad ? pad.top + 24 : 110;
-  const bottom = box.height - (pad ? pad.bottom + 24 : 120);
+  const left = pad ? pad.left + 34 : 60;
+  const right = box.width - (pad ? pad.right + 34 : 60);
+  const top = pad ? pad.top + 34 : 110;
+  const bottom = box.height - (pad ? pad.bottom + 34 : 120);
   // On screen? Zoomed in and tilted, a far point can lie beyond the horizon, where
   // project() returns nonsense; projecting back and comparing catches that.
   const p = map.project(lngLat(target));
