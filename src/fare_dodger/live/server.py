@@ -55,6 +55,7 @@ import os
 import random
 import secrets
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -144,7 +145,9 @@ class Room:
     rounds: int = ROUNDS[-1]
     members: dict[str, Member] = field(default_factory=dict)
     match: Match | None = None
-    last_input: float = field(default_factory=time.monotonic)
+    last_input: float = 0.0
+    #: Loop iterations run so far (tests wait on it to know the clock has been read).
+    ticks: int = 0
     task: asyncio.Task[None] | None = None
     lobby_dirty: bool = True
     #: The first district is loading (in the background) for a match about to start.
@@ -159,8 +162,8 @@ class Room:
     close_reason: str | None = None
     created: float = field(default_factory=time.time)
 
-    def frozen(self) -> bool:
-        return time.monotonic() < self.frozen_until
+    def frozen(self, now: float) -> bool:
+        return now < self.frozen_until
 
     def team_members(self, team: int) -> list[Member]:
         return [m for m in self.members.values() if m.team == team]
@@ -202,12 +205,15 @@ def create_app(
     cfg: LiveConfig,
     limits: Limits | None = None,
     admin: Admin | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> FastAPI:
+    """``clock`` is the monotonic time source of the room loop (tests inject a fake one)."""
     app = FastAPI(title="Fare Dodger live", docs_url=None, redoc_url=None)
     pool = districts if isinstance(districts, DistrictPool) else DistrictPool.of(districts)
     views: dict[int, dict[str, Any]] = {}
     caps = limits or Limits.from_env()
     rooms: dict[str, Room] = {}
+    app.state.rooms = rooms
 
     @app.get("/api/world/{index}")
     async def get_world(index: int) -> dict[str, Any]:
@@ -269,7 +275,7 @@ def create_app(
                 for m in room.members.values()
             ],
             "state": "lobby" if match is None else "playing",
-            "idle_s": round(time.monotonic() - room.last_input),
+            "idle_s": round(clock() - room.last_input),
             "age_s": round(time.time() - room.created),
         }
         if match is not None:
@@ -355,6 +361,7 @@ def create_app(
         while code in rooms:
             code = "".join(secrets.choice(CODE_LETTERS) for _ in range(4))
         room = Room(code, size, member.pid, rounds if rounds in ROUNDS else ROUNDS[-1])
+        room.last_input = clock()
         room.members[member.pid] = member
         rooms[code] = room
         room.task = asyncio.create_task(run_room(room))
@@ -450,10 +457,11 @@ def create_app(
             await asyncio.wait_for(member.ws.send_json(message), SEND_TIMEOUT_S)
 
     async def run_room(room: Room) -> None:
-        last = time.monotonic()
+        last = clock()
         try:
             while room.code in rooms:
-                now = time.monotonic()
+                now = clock()
+                room.ticks += 1
                 paused = solo_paused(room)
                 if paused:
                     # Only the player's own grace (the in-match idle limit) matters now: keep
@@ -524,7 +532,7 @@ def create_app(
             room.round_over_at = None
             # The next round's district loads while this round is played.
             preload(room, match.upcoming_district())
-        if not room.frozen():
+        if not room.frozen(now):
             match.game.step(dt * cfg.time_scale)
         match.update()
         if match.round_recorded and match.winner is None:
@@ -561,7 +569,7 @@ def create_app(
 
     def handle(room: Room, pid: str, msg: dict[str, Any]) -> None:
         kind = msg.get("type")
-        room.last_input = time.monotonic()
+        room.last_input = clock()
         match = room.match
         host = room.host == pid
         if match is None:
@@ -579,7 +587,7 @@ def create_app(
             room.lobby_dirty = True
         elif kind == "next" and host and match.round_recorded:
             next_round(room, match)
-        elif pid in match.game.humans and (kind == "keys" or not room.frozen()):
+        elif pid in match.game.humans and (kind == "keys" or not room.frozen(clock())):
             apply_message(match.game, msg, pid)
 
     @app.websocket("/ws")
@@ -650,7 +658,7 @@ def create_app(
         finally:
             if room.members.get(pid) is member and member.ws is ws:
                 # Not gone yet: hold the seat, but stand still, until the player resumes.
-                member.away_since = time.monotonic()
+                member.away_since = clock()
                 if room.match is not None and pid in room.match.game.humans:
                     room.match.game.set_keys(Keys(), pid)
             elif room.members.get(pid) is None:
