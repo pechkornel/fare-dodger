@@ -12,9 +12,10 @@ the wake lock and the other changes listed in ADR 0020.
 
 ## How touch is detected
 
-`matchMedia("(pointer: coarse)")`, never the screen width. On a match, `app.js` adds
-`body.touch` and loads `touch.js`. It listens for the media query's `change` event, so a
-tablet that gets a keyboard and trackpad switches back. All new CSS sits under
+`matchMedia("(pointer: coarse)")`, never the screen width. At page load, `app.js` calls
+`applyPointer()` from `init()`, which adds `body.touch` and loads `touch.js` on a coarse
+pointer. It listens for the media query's `change` event, so a tablet that gets a keyboard
+and trackpad switches back. All new CSS sits under
 `body.touch` or `@media (pointer: coarse)`. The present `@media (max-width: 640px)` block
 becomes `@media (max-width: 640px) and (pointer: fine)`, so a narrow desktop window keeps
 what it has today and phones get only the new layout.

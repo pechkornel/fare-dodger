@@ -14,8 +14,9 @@ The plan is in [docs/plans/mobile-play.md](../plans/mobile-play.md).
 
 ## Decision
 **Touch detection.** The client asks `matchMedia("(pointer: coarse)")`, never the screen
-width. On a match it adds `body.touch` and loads `static/touch.js`. Desktop never loads that
-file. The query's `change` event is followed, so a tablet that gets a keyboard switches
+width. At page load, `init()` calls `applyPointer()`, which adds `body.touch` and loads
+`static/touch.js` on a coarse pointer. Desktop never loads that file. The query's `change`
+event is followed, so a tablet that gets a keyboard switches
 back. The old `max-width: 640px` rules now apply only to `(pointer: fine)`, so a narrow
 desktop window keeps its layout and phones get the new one.
 
