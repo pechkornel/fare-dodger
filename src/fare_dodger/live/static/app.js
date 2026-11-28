@@ -117,6 +117,8 @@ function showMenu() {
   $("menu").hidden = false;
   $("overlay").hidden = true;
   $("countdown").hidden = true;
+  keepAwake(false);
+  showRejoin();
 }
 
 // --- menu and lobby --------------------------------------------------------------------
@@ -135,6 +137,7 @@ function menuError(message) {
 // Opens a connection and says what we want: {type: "solo" | "create" | "join", ...}.
 function openGame(hello) {
   menuError("");
+  clearSession();
   shownRound = null;
   match = null;
   connect(hello);
@@ -164,6 +167,7 @@ function enterGame() {
     $("menu").hidden = true;
     document.body.classList.remove("in-menu");
     document.body.classList.add("playing");
+    keepAwake(true);
   }
 }
 
@@ -173,8 +177,16 @@ function leaveMatch() {
   else if (confirm("Leave the match and go back to the main menu?")) quitToMenu();
 }
 
+// The player chose to leave: tell the server so the seat is freed at once, then go.
 function quitToMenu() {
-  if (ws) { leaving = true; ws.close(); ws = null; }
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "leave" }));
+  goToMenu();
+}
+
+// Back to the menu: drop the connection and the saved place (the match is over for us).
+function goToMenu() {
+  dropConnection();
+  clearSession();
   for (const k of Object.keys(keys)) keys[k] = false;
   $("lobby").hidden = true;
   showMenu();
@@ -485,25 +497,80 @@ function clearDynamic() {
   if (parcels.goal) { parcels.goal.remove(); parcels.goal = null; }
 }
 
+// --- connection: connect, resume after a drop, watchdog -------------------------------------
+//
+// The server sends `welcome` {pid, token, code} after create, join, solo and resume. We keep
+// {code, token} in sessionStorage: after a dropped connection (or a reload) `resume` takes the
+// seat back, as long as the server still holds it (60 s in multiplayer, a long while solo).
+
+const SESSION_KEY = "fare-dodger-session";
+const WATCHDOG_MS = 3000;          // no message this long during a match: the socket is dead
+const RETRY_MS = [500, 1000, 2000, 4000]; // then every 5 s
+const RETRY_LAST_MS = 5000;
+const ATTEMPT_TIMEOUT_MS = 5000;   // a connecting socket that says nothing is dropped
+const GIVE_UP_MS = { multi: 70000, solo: 600000 };
+const REFUSED = "Could not reconnect to the game.";
+
+let lastMessageAt = 0;      // performance.now() of the last message from the server
+let seenSnapshot = false;   // this connection is in a match (the watchdog only runs then)
+let wasSolo = false;        // the current game is solo (the server holds it much longer)
+const reconnect = { on: false, since: 0, tries: 0, timer: null, attemptTimer: null };
+
+function loadSession() {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(SESSION_KEY));
+    if (s && typeof s.code === "string" && typeof s.token === "string") return s;
+  } catch { /* unavailable or garbage */ }
+  return null;
+}
+
+function saveSession(session) {
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* private mode */ }
+}
+
+function clearSession() {
+  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* private mode */ }
+}
+
+// The "Rejoin game ABCD" button at the top of the menu, after a reload during a match.
+function showRejoin() {
+  const session = loadSession();
+  $("rejoin").hidden = !session;
+  if (session) $("rejoin-code").textContent = session.code;
+}
+
 function connect(hello) {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
+  wasSolo = hello.type === "solo" || (hello.type === "resume" && !!hello.solo);
+  const { solo: _solo, ...message } = hello; // `solo` is only for us, not for the server
+  stopReconnect();
   leaving = false;
+  seenSnapshot = false;
+  openSocket(message);
+}
+
+function openSocket(hello) {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
   const socket = new WebSocket(`${proto}://${location.host}/ws`);
   ws = socket;
+  lastMessageAt = performance.now();
   socket.onopen = () => socket.send(JSON.stringify(hello));
   socket.onmessage = (ev) => {
+    if (ws !== socket) return;
+    lastMessageAt = performance.now();
     const msg = JSON.parse(ev.data);
-    if (msg.type === "error") {
-      leaving = true;
-      quitToMenu();
-      menuError(msg.message);
-    } else if (msg.type === "closed") {
-      leaving = true;
-      quitToMenu();
-      menuError(msg.message);
+    if (msg.type === "welcome") {
+      saveSession({ code: msg.code, token: msg.token, solo: wasSolo });
+      if (reconnect.on) {
+        stopReconnect();
+        sendKeys(); // the server cleared our keys while we were away: say what is held now
+      }
+    } else if (msg.type === "error" || msg.type === "closed") {
+      refused(msg.message);
     } else if (msg.type === "lobby") {
+      seenSnapshot = false;
       showLobby(msg);
     } else if (msg.type === "snapshot") {
+      seenSnapshot = true;
       // Draw only the newest snapshot (on the next frame), so a slow frame never builds up
       // a queue of stale ones; keep every snapshot's messages.
       pendingEvents.push(...msg.events);
@@ -511,8 +578,129 @@ function connect(hello) {
     }
   };
   socket.onclose = () => {
-    if (!leaving && ws === socket) toast("end", "Disconnected from the server. Reload to play again.");
+    if (leaving || ws !== socket) return;
+    if (reconnect.on) scheduleRetry();
+    else if (loadSession()) startReconnect();
+    else refused("Lost the connection to the server.");
   };
+}
+
+// The server said no (or the game is over): the saved place is useless, show why.
+function refused(message) {
+  goToMenu();
+  menuError(message);
+}
+
+// Closes the current socket without its close handler reacting to it.
+function dropConnection() {
+  stopReconnect();
+  leaving = true;
+  if (ws) {
+    const socket = ws;
+    ws = null;
+    socket.onclose = null;
+    try { socket.close(); } catch { /* already closed */ }
+  }
+}
+
+function startReconnect() {
+  if (reconnect.on || leaving) return;
+  reconnect.on = true;
+  reconnect.since = performance.now();
+  reconnect.tries = 0;
+  for (const k of Object.keys(keys)) keys[k] = false; // nothing stays held while we are away
+  $("reconnect").hidden = false;
+  tryResume();
+}
+
+function stopReconnect() {
+  reconnect.on = false;
+  clearTimeout(reconnect.timer);
+  clearTimeout(reconnect.attemptTimer);
+  $("reconnect").hidden = true;
+}
+
+// One attempt: a new socket that opens with `resume`. Its failure schedules the next one.
+function tryResume() {
+  clearTimeout(reconnect.timer);
+  clearTimeout(reconnect.attemptTimer);
+  const session = loadSession();
+  if (!reconnect.on || !session) return;
+  if (performance.now() - reconnect.since > (wasSolo ? GIVE_UP_MS.solo : GIVE_UP_MS.multi)) {
+    refused(REFUSED);
+    return;
+  }
+  if (ws) {
+    ws.onclose = null;
+    try { ws.close(); } catch { /* already closed */ }
+  }
+  reconnect.tries += 1;
+  openSocket({ type: "resume", code: session.code, token: session.token });
+  const socket = ws;
+  reconnect.attemptTimer = setTimeout(() => {
+    // Still no welcome: a dead network can leave a socket connecting for a minute.
+    if (!reconnect.on || ws !== socket) return;
+    socket.onclose = null;
+    try { socket.close(); } catch { /* already closed */ }
+    scheduleRetry();
+  }, ATTEMPT_TIMEOUT_MS);
+}
+
+function scheduleRetry() {
+  clearTimeout(reconnect.timer);
+  clearTimeout(reconnect.attemptTimer);
+  const wait = RETRY_MS[reconnect.tries - 1] ?? RETRY_LAST_MS;
+  reconnect.timer = setTimeout(() => {
+    // A hidden page does not retry (it would be throttled anyway); it retries on return.
+    if (!document.hidden) tryResume();
+  }, wait);
+}
+
+// Snapshots come about 20 times a second: 3 s of silence in a match is a half-open socket
+// (a network change). Not in the lobby, where messages only come when something changes.
+function checkWatchdog() {
+  if (reconnect.on || leaving || !ws || ws.readyState !== WebSocket.OPEN || !seenSnapshot) return;
+  if (performance.now() - lastMessageAt > WATCHDOG_MS) startReconnect();
+}
+setInterval(checkWatchdog, 1000);
+
+// Back on the page or the network: try again at once instead of waiting for the backoff.
+function retryNow() {
+  if (reconnect.on) tryResume();
+  else checkWatchdog();
+}
+window.addEventListener("online", retryNow);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  retryNow();
+  if (wantAwake) keepAwake(true); // the browser releases the wake lock when the page hides
+});
+
+// --- keep the screen awake while a match is on screen (desktop and touch alike) ------------
+
+let wakeLock = null;
+let wantAwake = false;
+
+async function keepAwake(on) {
+  wantAwake = on;
+  if (!on) {
+    const lock = wakeLock;
+    wakeLock = null;
+    if (lock) {
+      try { await lock.release(); } catch { /* already released */ }
+    }
+    return;
+  }
+  if (wakeLock || !navigator.wakeLock || document.visibilityState !== "visible") return;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    if (!wantAwake || wakeLock) {
+      lock.release().catch(() => {});
+      return;
+    }
+    wakeLock = lock;
+    lock.addEventListener("release", () => { if (wakeLock === lock) wakeLock = null; });
+  } catch { /* unsupported, refused (low battery) or page hidden: play on */ }
 }
 
 function send(msg) {
@@ -1141,7 +1329,7 @@ $("again").addEventListener("click", () => {
   else nextRound();
 });
 $("follow").addEventListener("click", () => setFollow(true));
-$("to-menu").addEventListener("click", quitToMenu);
+$("to-menu").addEventListener("click", () => quitToMenu());
 $("ride-toggle").addEventListener("click", () => send({ type: "use" }));
 try { $("player-name").value = localStorage.getItem("fare-dodger-name") || ""; } catch { /* */ }
 // Match length (best of 3 or 6), remembered like the name.
@@ -1172,7 +1360,15 @@ $("join").addEventListener("click", () => {
 $("join-code").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("join").click(); });
 $("switch-team").addEventListener("click", () => send({ type: "team" }));
 $("start-game").addEventListener("click", () => send({ type: "start" }));
-$("leave-lobby").addEventListener("click", quitToMenu);
+$("leave-lobby").addEventListener("click", () => quitToMenu());
+$("rejoin").addEventListener("click", () => {
+  const session = loadSession();
+  if (!session) { showRejoin(); return; }
+  menuError("");
+  shownRound = null;
+  match = null;
+  connect({ type: "resume", code: session.code, token: session.token, solo: session.solo });
+});
 
 // --- round timer and countdown ------------------------------------------------------------
 

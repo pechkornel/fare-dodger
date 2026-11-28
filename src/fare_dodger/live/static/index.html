@@ -71,6 +71,7 @@
   <!-- Sprint stamina (Shift), shown while it isn't full. -->
   <div id="stamina" class="panel" hidden><span>⚡</span><div class="bar"><div id="stamina-bar"></div></div></div>
 
+  <div id="reconnect" class="panel" role="status" hidden>Reconnecting…</div>
   <div id="feed"></div>
   <div id="burst" hidden><span id="burst-text"></span></div>
   <div id="jail-banner" hidden></div>
@@ -125,6 +126,7 @@
         <input id="player-name" maxlength="16" placeholder="Player" autocomplete="nickname">
       </label>
       <div class="menu-buttons">
+        <button type="button" id="rejoin" hidden>↩ Rejoin game <b id="rejoin-code"></b></button>
         <div class="menu-row" id="match-length">
           <span>Match</span>
           <button type="button" class="length" data-rounds="3">Quick · best of 3</button>

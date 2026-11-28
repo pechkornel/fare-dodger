@@ -235,6 +235,11 @@ html, body { margin: 0; height: 100%; background: #f4e9d0; color: var(--ink);
   cursor: pointer; box-shadow: var(--shadow); }
 .card button:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
 
+/* Shown while the connection is being taken back (above the feed and the jail banner). */
+#reconnect { position: absolute; top: 84px; left: 50%; transform: translateX(-50%); z-index: 1500;
+  padding: 8px 18px; font-weight: 700; background: var(--sun); white-space: nowrap; }
+#reconnect[hidden] { display: none; }
+
 /* --- top bar: score and round timer ---------------------------------------------------- */
 #topbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 1000;
   display: flex; align-items: center; gap: 14px; padding: 4px 16px; font-weight: 600; }
@@ -332,6 +337,9 @@ body.in-menu #follow { display: none !important; }
 .menu-buttons { display: flex; flex-direction: column; gap: 10px; }
 .menu-buttons button { width: 100%; margin: 0; }
 .menu-buttons button.hunter { background: var(--hunter); }
+.menu-buttons button#rejoin { background: var(--sun); color: var(--ink); font-size: 1.2em;
+  padding: 14px 16px; }
+.menu-buttons button#rejoin[hidden] { display: none; }
 .card button.secondary { background: var(--paper); color: var(--ink); }
 .field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; text-align: left;
   font-weight: 600; font-size: 14px; }
@@ -648,6 +656,9 @@ body.touch #feed { top: calc(var(--strip-bottom) + 8px); right: auto;
 body.touch .toast { padding: 6px 10px; font-size: 14px; border-radius: 14px;
   animation: pop 0.35s ease-out, fade 4s forwards; }
 
+body.touch #reconnect { top: calc(var(--strip-bottom) + 8px); left: calc(52px + var(--sal));
+  transform: none; font-size: 15px; padding: 6px 14px; }
+
 /* Banners fit 390 px. */
 body.touch #burst-text { font-size: 30px; padding: 56px 58px; max-width: calc(100vw - 24px); }
 body.touch #burst.caught #burst-text { font-size: 24px; }
@@ -720,6 +731,8 @@ body.touch .big-emoji { font-size: 52px; }
   body.touch #hud { top: calc(8px + var(--sat)); right: auto; width: 330px; }
   body.touch #hud.expanded { width: 330px; }
   /* Between the HUD strip and the sheet column, never under it; long messages wrap. */
+  body.touch #reconnect { top: calc(var(--sat) + 66px); left: calc(352px + var(--sal));
+    transform: none; }
   body.touch #feed { top: calc(var(--sat) + 66px); left: calc(352px + var(--sal));
     right: calc(320px + var(--sar)); width: auto; }
   body.touch .toast { font-size: 14px; padding: 6px 10px; display: -webkit-box;
