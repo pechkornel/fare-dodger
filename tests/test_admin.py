@@ -92,7 +92,9 @@ def test_admin_sees_and_closes_games(world: World, tmp_path: Path) -> None:
         ws.send_json({"type": "solo", "name": "Ann"})
         until(ws, "snapshot")
         rooms = client.get("/api/admin/status", headers=AUTH).json()["rooms"]
-        assert len(rooms) == 1 and rooms[0]["players"] == [{"name": "Ann", "team": "A"}]
+        assert len(rooms) == 1 and rooms[0]["players"] == [
+            {"name": "Ann", "team": "A", "away": False}
+        ]
         assert rooms[0]["state"] == "playing" and rooms[0]["round"] == 1
         code = rooms[0]["code"]
         assert client.post(f"/api/admin/rooms/{code}/close", headers=AUTH).json() == {"ok": True}

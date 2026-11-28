@@ -1,0 +1,250 @@
+"""Resume after a dropped connection: the welcome token, the grace period and the solo pause."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fare_dodger.config import LiveConfig, NetworkConfig
+from fare_dodger.live.match import District
+from fare_dodger.live.server import Limits, create_app
+from fare_dodger.live.world import World
+from fare_dodger.network.timetable import Timetable
+
+REFUSED = "That game has ended or your place was given to a bot."
+
+
+@pytest.fixture(scope="module")
+def world(timetable: Timetable, fixture_network_config: NetworkConfig) -> World:
+    return World(timetable, fixture_network_config.area)
+
+
+def app(world: World, **limits: Any) -> TestClient:
+    cfg = LiveConfig(seed=5, freeze_s=0.0)
+    return TestClient(create_app([District("Fixture", world)], cfg, Limits(**limits)))
+
+
+def until(ws: Any, kind: str, limit: int = 400) -> dict[str, Any]:
+    for _ in range(limit):
+        msg: dict[str, Any] = ws.receive_json()
+        if msg["type"] == kind:
+            return msg
+    pytest.fail(f"no {kind} message")
+
+
+def wait_for(check: Callable[[], bool], timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if check():
+            return
+        time.sleep(0.02)
+    pytest.fail("condition not met in time")
+
+
+def health(client: TestClient) -> dict[str, Any]:
+    data: dict[str, Any] = client.get("/healthz").json()
+    return data
+
+
+def resume(ws: Any, welcome: dict[str, Any], token: str | None = None) -> None:
+    ws.send_json({"type": "resume", "code": welcome["code"], "token": token or welcome["token"]})
+
+
+def test_welcome_comes_first_for_create_join_and_solo(world: World) -> None:
+    with app(world, max_per_ip=5) as client:
+        with client.websocket_connect("/ws") as host:
+            host.send_json({"type": "create", "size": 2, "name": "Ann"})
+            hello = host.receive_json()
+            assert hello["type"] == "welcome" and hello["code"] and hello["pid"]
+            assert len(hello["token"]) >= 16
+            assert host.receive_json()["type"] == "lobby"
+            with client.websocket_connect("/ws") as guest:
+                guest.send_json({"type": "join", "code": hello["code"], "name": "Bob"})
+                welcome = guest.receive_json()
+                assert welcome["type"] == "welcome" and welcome["code"] == hello["code"]
+                assert welcome["pid"] != hello["pid"] and welcome["token"] != hello["token"]
+        with client.websocket_connect("/ws") as solo:
+            solo.send_json({"type": "solo", "role": "dodger"})
+            assert solo.receive_json()["type"] == "welcome"
+            assert solo.receive_json()["type"] == "snapshot"
+
+
+def test_resume_in_the_grace_keeps_the_seat(world: World) -> None:
+    with app(world, resume_s=5.0, max_per_ip=5) as client:
+        with client.websocket_connect("/ws") as host:
+            host.send_json({"type": "create", "size": 1, "name": "Ann"})
+            welcome = host.receive_json()
+            with client.websocket_connect("/ws") as guest:
+                guest.send_json({"type": "join", "code": welcome["code"], "name": "Bob"})
+                until(guest, "lobby")
+                host.send_json({"type": "start"})
+                before = until(host, "snapshot")
+                until(guest, "snapshot")
+                # Both sockets close: both seats are held, neither goes to a bot.
+        assert health(client) == {"ok": True, "rooms": 1, "players": 2}
+        with client.websocket_connect("/ws") as back:
+            resume(back, welcome)
+            again = back.receive_json()
+            assert again["type"] == "welcome"
+            assert again["pid"] == welcome["pid"] and again["token"] == welcome["token"]
+            after = until(back, "snapshot")
+            assert after["role"] == before["role"]
+            assert after["match"]["round"] == before["match"]["round"]
+            assert after["room"]["players"] == 2
+            assert until(back, "snapshot")["type"] == "snapshot"  # and they keep coming
+
+
+def test_wrong_token_and_unknown_room_are_refused(world: World) -> None:
+    with app(world, resume_s=5.0) as client, client.websocket_connect("/ws") as first:
+        first.send_json({"type": "create", "size": 1, "name": "Ann"})
+        welcome = first.receive_json()
+        with client.websocket_connect("/ws") as bad:
+            resume(bad, welcome, token="not-the-token")
+            assert bad.receive_json() == {"type": "error", "message": REFUSED}
+        with client.websocket_connect("/ws") as unknown:
+            unknown.send_json({"type": "resume", "code": "ZZZZ", "token": welcome["token"]})
+            assert unknown.receive_json() == {"type": "error", "message": REFUSED}
+        with client.websocket_connect("/ws") as odd:
+            odd.send_json({"type": "resume", "code": welcome["code"], "token": "café"})
+            assert odd.receive_json() == {"type": "error", "message": REFUSED}
+
+
+def test_resume_after_the_grace_is_refused_and_an_empty_room_closes(world: World) -> None:
+    with app(world, resume_s=0.2) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "create", "size": 1, "name": "Ann"})
+            welcome = ws.receive_json()
+        wait_for(lambda: health(client)["rooms"] == 0)
+        with client.websocket_connect("/ws") as late:
+            resume(late, welcome)
+            assert late.receive_json() == {"type": "error", "message": REFUSED}
+
+
+def test_after_the_grace_a_bot_plays_the_seat(world: World) -> None:
+    with (
+        app(world, resume_s=0.3, max_per_ip=5) as client,
+        client.websocket_connect("/ws") as host,
+        client.websocket_connect("/ws") as guest,
+    ):
+        host.send_json({"type": "create", "size": 1, "name": "Ann"})
+        welcome = host.receive_json()
+        guest.send_json({"type": "join", "code": welcome["code"], "name": "Bob"})
+        until(guest, "lobby")
+        host.send_json({"type": "start"})
+        until(host, "snapshot")
+        assert until(guest, "snapshot")["room"]["players"] == 2
+        host.close()
+        for _ in range(400):
+            if until(guest, "snapshot")["room"]["players"] == 1:
+                break
+        else:
+            pytest.fail("the away player was never dropped")
+        with client.websocket_connect("/ws") as late:
+            resume(late, welcome)
+            assert late.receive_json()["message"] == REFUSED
+        assert health(client)["rooms"] == 1  # Bob is still there
+        guest.send_json({"type": "leave"})
+        wait_for(lambda: health(client)["rooms"] == 0)  # nobody is: the room closes
+
+
+def test_the_old_socket_closing_after_a_resume_does_not_drop_the_player(world: World) -> None:
+    with app(world, resume_s=0.2) as client:
+        with client.websocket_connect("/ws") as old:
+            old.send_json({"type": "create", "size": 1, "name": "Ann"})
+            welcome = old.receive_json()
+            with client.websocket_connect("/ws") as new:
+                resume(new, welcome)
+                assert new.receive_json()["type"] == "welcome"
+                until(new, "lobby")
+                time.sleep(0.5)  # well past the grace, with the new socket open
+                assert health(client) == {"ok": True, "rooms": 1, "players": 1}
+        # Now the old one is closed too; the player was never marked away by it.
+        assert health(client)["rooms"] in (0, 1)
+
+
+def test_a_solo_game_does_not_advance_while_its_player_is_away(world: World) -> None:
+    scale = LiveConfig().time_scale
+    with app(world, resume_s=0.2, idle_s=60.0) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "solo", "role": "dodger"})
+            welcome = ws.receive_json()
+            until(ws, "snapshot")
+            ws.send_json({"type": "keys", "up": True})
+            for _ in range(5):
+                before = until(ws, "snapshot")
+        time.sleep(1.0)  # five times the multiplayer grace
+        assert health(client)["rooms"] == 1
+        with client.websocket_connect("/ws") as back:
+            resume(back, welcome)
+            assert back.receive_json()["type"] == "welcome"
+            after = until(back, "snapshot")
+    # A running game would have gone on for a second of real time (1 * scale game seconds).
+    assert after["t"] - before["t"] < 0.5 * scale
+
+
+def test_a_paused_solo_room_lasts_until_the_in_match_idle_limit(world: World) -> None:
+    with app(world, resume_s=0.1, idle_s=0.4) as client:  # in-match limit 2 s
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "solo", "role": "dodger"})
+            welcome = ws.receive_json()
+            until(ws, "snapshot")
+        time.sleep(0.6)  # past resume_s and past idle_s, before the in-match limit
+        assert health(client)["rooms"] == 1
+        wait_for(lambda: health(client)["rooms"] == 0)
+        with client.websocket_connect("/ws") as late:
+            resume(late, welcome)
+            assert late.receive_json()["message"] == REFUSED
+
+
+def test_leave_drops_the_player_at_once(world: World) -> None:
+    with app(world, resume_s=30.0, max_per_ip=5) as client:
+        with client.websocket_connect("/ws") as host:
+            host.send_json({"type": "create", "size": 1, "name": "Ann"})
+            code = host.receive_json()["code"]
+            with client.websocket_connect("/ws") as guest:
+                guest.send_json({"type": "join", "code": code, "name": "Bob"})
+                until(guest, "lobby")
+                guest.send_json({"type": "leave"})
+
+                def only_ann() -> bool:
+                    lobby = until(host, "lobby")
+                    return sum(len(t["players"]) for t in lobby["teams"]) == 1
+
+                for _ in range(20):
+                    if only_ann():
+                        break
+                else:
+                    pytest.fail("Bob stayed in the lobby")
+            host.send_json({"type": "leave"})
+            wait_for(lambda: health(client)["rooms"] == 0, timeout=2.0)
+        with client.websocket_connect("/ws") as solo:
+            solo.send_json({"type": "solo", "role": "hunter"})
+            welcome = solo.receive_json()
+            until(solo, "snapshot")
+            solo.send_json({"type": "leave"})
+            wait_for(lambda: health(client)["rooms"] == 0, timeout=2.0)
+        with client.websocket_connect("/ws") as late:
+            resume(late, welcome)
+            assert late.receive_json()["message"] == REFUSED
+
+
+def test_resume_is_not_refused_by_the_per_ip_cap(world: World) -> None:
+    here = {"cf-connecting-ip": "203.0.113.7"}
+    there = {"cf-connecting-ip": "198.51.100.9"}  # a phone that changed network
+    with app(world, max_per_ip=1, resume_s=5.0) as client:
+        with client.websocket_connect("/ws", headers=here) as ws:
+            ws.send_json({"type": "create", "size": 1, "name": "Ann"})
+            welcome = ws.receive_json()
+        with client.websocket_connect("/ws", headers=here) as other:
+            other.send_json({"type": "create", "size": 1, "name": "Bob"})
+            assert "already in 1 games" in other.receive_json()["message"]
+        with client.websocket_connect("/ws", headers=here) as same:
+            resume(same, welcome)
+            assert same.receive_json()["type"] == "welcome"
+        with client.websocket_connect("/ws", headers=there) as moved:
+            resume(moved, welcome)
+            assert moved.receive_json()["type"] == "welcome"

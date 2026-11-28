@@ -47,7 +47,7 @@ gtfs/ (download, load with polars) -> network/ (build, merge, patterns, transfer
 - Pass `-c configs/default.toml` to reproduce published numbers: it pins the service date and applies `station_overrides.toml`. Without `-c` the service day is auto-picked and no overrides apply. The live config uses `service_date = "auto"`.
 - `src/fare_dodger/live/static/vendor/` holds vendored MapLibre, three.js and Fredoka (versions in its README.md). Do not edit them; the game uses no CDN, only OpenFreeMap for tiles and glyphs.
 - OSM layers come from Overpass (with mirrors) and can be slow; the first full download of 21 districts can take an hour or two. Matches use only districts already downloaded.
-- `cp .env.example .env` for deployment settings (PUID/PGID, GAME_BIND, GAME_MEMORY, FARE_DODGER_MAX_MATCHES, FARE_DODGER_MAX_MATCHES_PER_IP, FARE_DODGER_IDLE_S, FARE_DODGER_ADMIN_TOKEN, CLOUDFLARE_TUNNEL_TOKEN). `.env` is git-ignored. The admin page `/admin` is off unless FARE_DODGER_ADMIN_TOKEN is set.
+- `cp .env.example .env` for deployment settings (PUID/PGID, GAME_BIND, GAME_MEMORY, FARE_DODGER_MAX_MATCHES, FARE_DODGER_MAX_MATCHES_PER_IP, FARE_DODGER_IDLE_S, FARE_DODGER_RESUME_S, FARE_DODGER_ADMIN_TOKEN, CLOUDFLARE_TUNNEL_TOKEN). `.env` is git-ignored. The admin page `/admin` is off unless FARE_DODGER_ADMIN_TOKEN is set.
 - `deploy/*.sh` are bash and systemd only (Linux server); they need `python3`, git and docker.
 - Behind the tunnel the per-IP room cap reads the `CF-Connecting-IP` header.
 - First container start needs about 1 GiB of memory (peak 1.2 GiB cgroup); the default limit is 1536m, do not go below about 1 GiB.
