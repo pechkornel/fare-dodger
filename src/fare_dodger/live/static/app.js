@@ -545,13 +545,17 @@ const WATCHDOG_MS = 3000;          // no message this long during a match: the s
 const RETRY_MS = [500, 1000, 2000, 4000]; // then every 5 s
 const RETRY_LAST_MS = 5000;
 const ATTEMPT_TIMEOUT_MS = 5000;   // a connecting socket that says nothing is dropped
-const GIVE_UP_MS = { multi: 70000, solo: 600000 };
+// The server tells us its grace in `welcome.grace_s`; we give up a little after it. These
+// are only for a server that does not send it.
+const GIVE_UP_MARGIN_MS = 10000;
+const GIVE_UP_FALLBACK_MS = { multi: 70000, solo: 600000 };
 const LEAVE_WAIT_MS = 2000;       // how long to wait for the server to free a seat
 const REFUSED = "Could not reconnect to the game.";
 
 let lastMessageAt = 0;      // performance.now() of the last message from the server
 let seenSnapshot = false;   // this connection is in a match (the watchdog only runs then)
-let wasSolo = false;        // the current game is solo (the server holds it much longer)
+let wasSolo = false;        // the current game is solo (picks the fallback give-up limit)
+let giveUpMs = GIVE_UP_FALLBACK_MS.multi; // how long a reconnect keeps trying
 const reconnect = { on: false, since: 0, tries: 0, timer: null, attemptTimer: null };
 
 function loadSession() {
@@ -603,6 +607,7 @@ function connect(hello) {
   wasSolo = hello.type === "solo" || (hello.type === "resume" && !!hello.solo);
   const { solo: _solo, ...message } = hello; // `solo` is only for us, not for the server
   stopReconnect();
+  giveUpMs = GIVE_UP_FALLBACK_MS[wasSolo ? "solo" : "multi"];
   leaving = false;
   seenSnapshot = false;
   openSocket(message);
@@ -620,6 +625,7 @@ function openSocket(hello) {
     const msg = JSON.parse(ev.data);
     if (msg.type === "welcome") {
       saveSession({ code: msg.code, token: msg.token, solo: wasSolo });
+      if (typeof msg.grace_s === "number") giveUpMs = msg.grace_s * 1000 + GIVE_UP_MARGIN_MS;
       if (reconnect.on) {
         stopReconnect();
         sendKeys(); // the server cleared our keys while we were away: say what is held now
@@ -687,7 +693,7 @@ function tryResume() {
   clearTimeout(reconnect.attemptTimer);
   const session = loadSession();
   if (!reconnect.on || !session) return;
-  if (performance.now() - reconnect.since > (wasSolo ? GIVE_UP_MS.solo : GIVE_UP_MS.multi)) {
+  if (performance.now() - reconnect.since > giveUpMs) {
     refused(REFUSED);
     return;
   }
