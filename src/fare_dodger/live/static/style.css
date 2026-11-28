@@ -236,6 +236,12 @@ html, body { margin: 0; height: 100%; background: #f4e9d0; color: var(--ink);
 .card button:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
 
 /* Shown while the connection is being taken back (above the feed and the jail banner). */
+/* ?fps=1 readout: tiny, bottom centre, never in the way of a tap. */
+#fps { position: fixed; z-index: 4000; left: 50%; transform: translateX(-50%); bottom: 2px;
+  padding: 1px 8px; font: 600 11px/1.4 ui-monospace, monospace; color: #fff;
+  background: rgba(43, 33, 24, 0.7); border-radius: 8px; pointer-events: none; }
+#fps[hidden] { display: none; }
+body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
 #reconnect { position: absolute; top: 84px; left: 50%; transform: translateX(-50%); z-index: 1500;
   padding: 8px 18px; font-weight: 700; background: var(--sun); white-space: nowrap; }
 #reconnect[hidden] { display: none; }

@@ -18,6 +18,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   layer. Zoomed out, the ground circles are re-sent to the map only when they change, at most
   5 times a second.
 - The map draws at most 1.5 pixels per CSS pixel on Retina and 4K screens.
+- Detail level (menu toggle, remembered; low by default on phones, high elsewhere, or
+  `?detail=low|high`): low plants trees every 28 m instead of 16 (at most 3000), builds
+  houses and trees 250 m beyond the play area instead of 600, and turns off the map's tile
+  fades. Switching reloads the page. `?fps=1` shows a frame-rate readout.
 - The camera follows you at the same speed whatever the frame rate, so a dropped frame no
   longer jerks it.
 - In a headless test (software WebGL, Inner Pest, zoomed in), a frame took 120 ms instead

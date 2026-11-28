@@ -53,6 +53,21 @@ const last = { money: null, tickets: null };
 // Camera: zoom eases towards cam.zoom, the tilt follows the zoom, and the centre follows you.
 const cam = { zoom: START_ZOOM, target: null };
 
+// Detail level: ?detail=low|high, else the menu's choice (remembered), else low on phones
+// and high elsewhere. The map and its 3D layer take it at creation, so the menu reloads.
+const DETAIL_KEY = "fare-dodger-detail";
+const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+function pickDetail() {
+  const asked = new URLSearchParams(location.search).get("detail");
+  if (asked === "low" || asked === "high") return asked;
+  try {
+    const saved = localStorage.getItem(DETAIL_KEY);
+    if (saved === "low" || saved === "high") return saved;
+  } catch { /* private mode */ }
+  return coarsePointer ? "low" : "high";
+}
+const detail = pickDetail();
+
 const markers = { vehicles: new Map(), hunters: [], player: null, dodger: null };
 
 // Touch: only on coarse pointers (phones, tablets), decided by the pointer, never by the
@@ -195,6 +210,7 @@ function goToMenu() {
 }
 
 function createMap(w) {
+  const low = detail === "low";
   map = new maplibregl.Map({
     container: "map",
     style: toonStyle(w.tiles.url, w.tiles.glyphs),
@@ -204,6 +220,9 @@ function createMap(w) {
     // Retina and 4K screens: the houses' shader runs per pixel, so cap the pixels drawn.
     // Phones draw at 1: a 3x screen would be nine times the pixels.
     pixelRatio: coarse.matches ? 1 : Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
+    // Low detail: no tile cross-fades, and no multisampling (MapLibre 4 draws without it by
+    // default, so this only pins that down). Both are creation options, hence the reload.
+    ...(low ? { fadeDuration: 0, antialias: false } : {}),
     // Right-click drag (or Ctrl+drag) turns the map; the tilt still follows the zoom.
     dragRotate: true, pitchWithRotate: false, touchPitch: false, keyboard: false,
     scrollZoom: false, doubleClickZoom: false, boxZoom: false,
@@ -249,7 +268,7 @@ function createMap(w) {
   touch?.sync();
   return new Promise((resolve) => map.on("load", () => {
     addOverlays();
-    town = new ToyTown(map);
+    town = new ToyTown(map, detail);
     map.addLayer(town);
     resolve();
   }));
@@ -1346,6 +1365,40 @@ for (const button of document.querySelectorAll("#match-length [data-rounds]")) {
   button.addEventListener("click", () => pickRounds(Number(button.dataset.rounds)));
 }
 pickRounds(rounds);
+// Detail (low or high): remembered; switching reloads the page, as the map is made once.
+for (const b of document.querySelectorAll("#detail [data-detail]")) {
+  b.classList.toggle("chosen", b.dataset.detail === detail);
+  b.addEventListener("click", () => {
+    if (b.dataset.detail === detail) return;
+    playerName();   // keeps the typed name over the reload
+    const url = new URL(location.href);
+    url.searchParams.delete("detail");
+    try { localStorage.setItem(DETAIL_KEY, b.dataset.detail); } catch {
+      url.searchParams.set("detail", b.dataset.detail);   // storage is off: say it in the URL
+    }
+    location.href = url.href;
+  });
+}
+
+// ?fps=1: a small frame-rate readout (median over the last second), for tuning on a phone.
+if (new URLSearchParams(location.search).get("fps") === "1") {
+  const el = $("fps");
+  el.hidden = false;
+  const stamps = [];
+  let shown = 0;
+  const tick = (now) => {
+    requestAnimationFrame(tick);
+    stamps.push(now);
+    while (stamps.length > 1 && now - stamps[0] > 1000) stamps.shift();
+    if (now - shown < 500 || stamps.length < 3) return;
+    shown = now;
+    const gaps = stamps.slice(1).map((t, i) => t - stamps[i]).sort((a, b) => a - b);
+    const fps = 1000 / gaps[Math.floor(gaps.length / 2)];
+    const counts = town ? ` · ${town.treeCount} trees · ${town.houseCount} houses` : "";
+    el.textContent = `${fps.toFixed(0)} fps · ${detail}${counts}`;
+  };
+  requestAnimationFrame(tick);
+}
 $("play-solo").addEventListener("click", () =>
   openGame({ type: "solo", rounds, name: playerName() }));
 for (const button of document.querySelectorAll("#menu [data-size]")) {

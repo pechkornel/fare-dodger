@@ -71,6 +71,7 @@
   <!-- Sprint stamina (Shift), shown while it isn't full. -->
   <div id="stamina" class="panel" hidden><span>⚡</span><div class="bar"><div id="stamina-bar"></div></div></div>
 
+  <div id="fps" hidden></div>
   <div id="reconnect" class="panel" role="status" hidden>Reconnecting…</div>
   <div id="feed"></div>
   <div id="burst" hidden><span id="burst-text"></span></div>
@@ -131,6 +132,11 @@
           <span>Match</span>
           <button type="button" class="length" data-rounds="3">Quick · best of 3</button>
           <button type="button" class="length" data-rounds="6">Long · best of 6</button>
+        </div>
+        <div class="menu-row" id="detail">
+          <span>Detail</span>
+          <button type="button" class="length" data-detail="low">Low</button>
+          <button type="button" class="length" data-detail="high">High</button>
         </div>
         <button type="button" id="play-solo">🎮 Play solo against bots</button>
         <div class="menu-row">
