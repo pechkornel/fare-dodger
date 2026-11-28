@@ -328,11 +328,19 @@ function frame() {
   $("map").classList.toggle("toy", zoom >= SWITCH_ZOOM);
 }
 
+let backdropFailed = false; // the last try to load the menu's district failed
 // Behind the menu: a district the server has ready, not necessarily the first one.
 async function loadBackdrop() {
   let index = 0;
   try { index = (await (await fetch("api/backdrop")).json()).district; } catch { /* first one */ }
-  return loadDistrict(index);
+  try {
+    await loadDistrict(index);
+    backdropFailed = false;
+  } catch {
+    // Offline (or the server is gone): the menu works without its map; retried when the
+    // network is back (the "online" event) and on the next menu show.
+    backdropFailed = true;
+  }
 }
 
 async function loadDistrict(index) {
@@ -758,7 +766,10 @@ function retryNow() {
   if (reconnect.on) tryResume();
   else checkWatchdog();
 }
-window.addEventListener("online", retryNow);
+window.addEventListener("online", () => {
+  if (backdropFailed && !loading && !$("menu").hidden) loadBackdrop();
+  retryNow();
+});
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   if (reconnect.on) tryResume();
