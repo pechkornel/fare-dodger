@@ -6,6 +6,7 @@ The server owns the game state. A player opens ``/ws`` and sends one of::
     {"type": "join", "code": str, "name": str}           # an open room, by its code
     {"type": "solo", "role": "dodger" | "hunter" | null, "rounds": 3 | 6}  # started at once
     {"type": "resume", "code": str, "token": str}        # take your place back (see below)
+    {"type": "leave", "code": str, "token": str}         # give a held seat up from a new socket
 
 ``rounds`` is the match length: best of 3 (quick) or best of 6 (long; the default).
 
@@ -41,8 +42,11 @@ When a socket closes the player is "away", not gone: the seat is held and the ch
 stands still (keys cleared). ``resume`` with the matching code and token (no per-address
 check, since a phone can change network) swaps in the new socket. After
 ``FARE_DODGER_RESUME_S`` seconds (60) away a bot takes the seat, as for a ``leave``. A solo
-match is paused while its only player is away, and then waits as long as the in-match idle
-limit instead. A wrong or expired token gets an ``error`` and the socket is closed.
+match is paused while its only player is away, and then waits ``FARE_DODGER_RESUME_SOLO_S``
+seconds (120) instead. The ``leave`` hello (code and token) frees a held seat at once; it
+answers ``{"type": "left"}`` and closes, and a token that matches nothing just closes. When
+the server is full, a new room replaces the room that has been fully away the longest.
+A wrong or expired token gets an ``error`` and the socket is closed.
 """
 
 from __future__ import annotations
@@ -98,6 +102,8 @@ class Limits:
     idle_s: float = 120.0
     #: Seconds a player who lost the connection can take their place back.
     resume_s: float = 60.0
+    #: Seconds a solo match (paused while its only player is away) waits for them.
+    resume_solo_s: float = 120.0
 
     @classmethod
     def from_env(cls) -> Limits:
@@ -107,6 +113,7 @@ class Limits:
             max_per_ip=int(env.get("FARE_DODGER_MAX_MATCHES_PER_IP", cls.max_per_ip)),
             idle_s=float(env.get("FARE_DODGER_IDLE_S", cls.idle_s)),
             resume_s=float(env.get("FARE_DODGER_RESUME_S", cls.resume_s)),
+            resume_solo_s=float(env.get("FARE_DODGER_RESUME_SOLO_S", cls.resume_solo_s)),
         )
 
 
@@ -304,6 +311,7 @@ def create_app(
                 "max_per_ip": caps.max_per_ip,
                 "idle_s": caps.idle_s,
                 "resume_s": caps.resume_s,
+                "resume_solo_s": caps.resume_solo_s,
             },
             "players": sum(len(r.members) for r in rooms.values()),
             "districts": {
@@ -352,8 +360,26 @@ def create_app(
             msg = f"You are already in {caps.max_per_ip} games from this connection."
             raise RefusedError(msg)
 
+    def evict_longest_away() -> bool:
+        """Close the room whose members are all away and have been for the longest time.
+
+        A room has been away since its latest member left. Rooms with anybody connected are
+        never touched. Returns whether a room was closed."""
+        since: dict[str, float] = {}
+        for room in rooms.values():
+            stamps = [m.away_since for m in room.members.values()]
+            if room.members and all(t is not None for t in stamps):
+                since[room.code] = max(t for t in stamps if t is not None)
+        if not since:
+            return False
+        victim = rooms[min(since, key=lambda code: since[code])]
+        for pid in list(victim.members):
+            leave(victim, pid)  # bots take the seats, and the last one out closes the room
+        close(victim)
+        return True
+
     def new_room(size: int, member: Member, rounds: object = None) -> Room:
-        if len(rooms) >= caps.max_matches:
+        if len(rooms) >= caps.max_matches and not evict_longest_away():
             msg = "The server is full right now. Try again in a few minutes."
             raise RefusedError(msg)
         check_ip(member.ip)
@@ -464,7 +490,7 @@ def create_app(
                 room.ticks += 1
                 paused = solo_paused(room)
                 if paused:
-                    # Only the player's own grace (the in-match idle limit) matters now: keep
+                    # Only the player's own grace (the solo grace) matters now: keep
                     # the idle clock from running out before it does.
                     room.last_input = now
                 # Hiding still or riding a long way is playing too, so a match in progress
@@ -518,8 +544,8 @@ def create_app(
 
     def drop_away(room: Room, now: float, paused: bool) -> None:
         """Give the seats of players away for too long to bots (a paused solo room waits for
-        the in-match idle limit instead)."""
-        grace = caps.idle_s * IN_MATCH_IDLE_FACTOR if paused else caps.resume_s
+        the longer solo grace instead)."""
+        grace = caps.resume_solo_s if paused else caps.resume_s
         for m in list(room.members.values()):
             if m.away_since is not None and now - m.away_since > grace:
                 leave(room, m.pid)
@@ -617,6 +643,18 @@ def create_app(
                 pid = member.pid
                 with contextlib.suppress(Exception):
                     await old.close()  # a half-open old socket must not linger
+            elif kind == "leave":
+                found = find_member(str(hello.get("code", "")), str(hello.get("token", "")))
+                if found is not None:
+                    room, member = found
+                    old = member.ws
+                    leave(room, member.pid)
+                    if old is not ws:
+                        with contextlib.suppress(Exception):
+                            await old.close()
+                    await ws.send_json({"type": "left"})
+                await ws.close()
+                return
             elif kind == "create":
                 size = hello.get("size")
                 room = new_room(size if size in SIZES else 1, member, hello.get("rounds"))

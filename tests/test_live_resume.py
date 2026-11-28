@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from fare_dodger.config import LiveConfig, NetworkConfig
 from fare_dodger.live.match import District
@@ -23,9 +25,35 @@ def world(timetable: Timetable, fixture_network_config: NetworkConfig) -> World:
     return World(timetable, fixture_network_config.area)
 
 
-def app(world: World, **limits: Any) -> TestClient:
+class Clock:
+    """A fake monotonic clock: time only moves when a test says so."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def app(world: World, clock: Callable[[], float] = time.monotonic, **limits: Any) -> TestClient:
     cfg = LiveConfig(seed=5, freeze_s=0.0)
-    return TestClient(create_app([District("Fixture", world)], cfg, Limits(**limits)))
+    return TestClient(create_app([District("Fixture", world)], cfg, Limits(**limits), clock=clock))
+
+
+def server_rooms(client: TestClient) -> dict[str, Any]:
+    rooms: dict[str, Any] = cast(FastAPI, client.app).state.rooms
+    return rooms
+
+
+def settle(client: TestClient, ticks: int = 2) -> None:
+    """Wait until every room has run its loop ``ticks`` more times, so it has read the clock."""
+    rooms = list(server_rooms(client).values())
+    start = {r.code: r.ticks for r in rooms}
+    live = server_rooms(client)
+    wait_for(lambda: all(r.code not in live or r.ticks >= start[r.code] + ticks for r in rooms))
 
 
 def until(ws: Any, kind: str, limit: int = 400) -> dict[str, Any]:
@@ -186,20 +214,6 @@ def test_a_solo_game_does_not_advance_while_its_player_is_away(world: World) -> 
     assert after["t"] - before["t"] < 0.5 * scale
 
 
-def test_a_paused_solo_room_lasts_until_the_in_match_idle_limit(world: World) -> None:
-    with app(world, resume_s=0.1, idle_s=0.4) as client:  # in-match limit 2 s
-        with client.websocket_connect("/ws") as ws:
-            ws.send_json({"type": "solo", "role": "dodger"})
-            welcome = ws.receive_json()
-            until(ws, "snapshot")
-        time.sleep(0.6)  # past resume_s and past idle_s, before the in-match limit
-        assert health(client)["rooms"] == 1
-        wait_for(lambda: health(client)["rooms"] == 0)
-        with client.websocket_connect("/ws") as late:
-            resume(late, welcome)
-            assert late.receive_json()["message"] == REFUSED
-
-
 def test_leave_drops_the_player_at_once(world: World) -> None:
     with app(world, resume_s=30.0, max_per_ip=5) as client:
         with client.websocket_connect("/ws") as host:
@@ -248,3 +262,118 @@ def test_resume_is_not_refused_by_the_per_ip_cap(world: World) -> None:
         with client.websocket_connect("/ws", headers=there) as moved:
             resume(moved, welcome)
             assert moved.receive_json()["type"] == "welcome"
+
+
+# --- solo grace, leave hello, eviction -----------------------------------------------------
+
+
+def room_is_away(client: TestClient, code: str, count: int | None = None) -> None:
+    """Wait until the server saw the closed sockets of a room (``count`` of them, or all)."""
+
+    def check() -> bool:
+        members = list(server_rooms(client)[code].members.values())
+        away = [m for m in members if m.away_since is not None]
+        return len(away) == (len(members) if count is None else count)
+
+    wait_for(check)
+
+
+def test_solo_grace_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FARE_DODGER_RESUME_SOLO_S", raising=False)
+    assert Limits.from_env().resume_solo_s == 120.0
+    monkeypatch.setenv("FARE_DODGER_RESUME_SOLO_S", "7.5")
+    assert Limits.from_env().resume_solo_s == 7.5
+
+
+def test_a_paused_solo_room_waits_for_the_solo_grace(world: World) -> None:
+    clock = Clock()
+    with app(world, clock, resume_s=60.0, resume_solo_s=120.0, idle_s=1000.0) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "solo", "role": "dodger"})
+            welcome = ws.receive_json()
+            until(ws, "snapshot")
+        room_is_away(client, welcome["code"])
+        clock.advance(119.0)  # past the multiplayer grace, inside the solo one
+        settle(client)
+        assert health(client)["rooms"] == 1
+        clock.advance(2.0)
+        settle(client)
+        assert health(client)["rooms"] == 0
+        with client.websocket_connect("/ws") as late:
+            resume(late, welcome)
+            assert late.receive_json()["message"] == REFUSED
+
+
+def test_a_leave_hello_frees_the_seat_and_the_per_address_count(world: World) -> None:
+    here = {"cf-connecting-ip": "203.0.113.7"}
+    with app(world, max_per_ip=1) as client:
+        with client.websocket_connect("/ws", headers=here) as ws:
+            ws.send_json({"type": "create", "size": 1, "name": "Ann"})
+            welcome = ws.receive_json()
+        room_is_away(client, welcome["code"])
+        with client.websocket_connect("/ws", headers=here) as blocked:
+            blocked.send_json({"type": "create", "size": 1, "name": "Bob"})
+            assert "already in 1 games" in blocked.receive_json()["message"]
+        with client.websocket_connect("/ws") as bye:
+            bye.send_json({"type": "leave", "code": welcome["code"], "token": welcome["token"]})
+            assert bye.receive_json() == {"type": "left"}
+            with pytest.raises(WebSocketDisconnect):
+                bye.receive_json()
+        wait_for(lambda: health(client)["rooms"] == 0)
+        with client.websocket_connect("/ws", headers=here) as again:
+            again.send_json({"type": "create", "size": 1, "name": "Cy"})
+            assert again.receive_json()["type"] == "welcome"
+
+
+def test_a_leave_hello_with_a_wrong_token_just_closes(world: World) -> None:
+    with app(world) as client, client.websocket_connect("/ws") as first:
+        first.send_json({"type": "create", "size": 1, "name": "Ann"})
+        welcome = first.receive_json()
+        with client.websocket_connect("/ws") as bad:
+            bad.send_json({"type": "leave", "code": welcome["code"], "token": "wrong"})
+            with pytest.raises(WebSocketDisconnect):
+                bad.receive_json()  # no error message, no toast
+        settle(client)
+        assert health(client) == {"ok": True, "rooms": 1, "players": 1}
+
+
+def make_away_room(client: TestClient, clock: Clock, name: str) -> str:
+    """Create a one-seat room, drop its socket and return its code once the server saw it."""
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "create", "size": 1, "name": name})
+        code: str = ws.receive_json()["code"]
+    room_is_away(client, code)
+    clock.advance(10.0)
+    return code
+
+
+def test_a_full_server_evicts_the_room_that_has_been_away_longest(world: World) -> None:
+    clock = Clock()
+    with app(world, clock, max_matches=2, max_per_ip=9) as client:
+        first = make_away_room(client, clock, "Ann")
+        second = make_away_room(client, clock, "Bob")
+        with client.websocket_connect("/ws") as new:
+            new.send_json({"type": "create", "size": 1, "name": "Cy"})
+            assert new.receive_json()["type"] == "welcome"
+            assert first not in server_rooms(client)
+            assert second in server_rooms(client)
+            assert len(server_rooms(client)) == 2
+
+
+def test_a_room_with_a_connected_member_is_never_evicted(world: World) -> None:
+    clock = Clock()
+    with (
+        app(world, clock, max_matches=1, max_per_ip=9) as client,
+        client.websocket_connect("/ws") as host,
+    ):
+        host.send_json({"type": "create", "size": 1, "name": "Ann"})
+        welcome = host.receive_json()
+        with client.websocket_connect("/ws") as guest:
+            guest.send_json({"type": "join", "code": welcome["code"], "name": "Bob"})
+            until(guest, "lobby")
+        room_is_away(client, welcome["code"], 1)
+        clock.advance(50.0)  # Bob has been away a long time, Ann is right here
+        with client.websocket_connect("/ws") as new:
+            new.send_json({"type": "create", "size": 1, "name": "Cy"})
+            assert "full" in new.receive_json()["message"]
+        assert welcome["code"] in server_rooms(client)
