@@ -515,6 +515,25 @@ def test_the_idle_limit_still_closes_a_paused_solo_room_that_it_reaches_first(
         assert health(client)["rooms"] == 0
 
 
+def test_overlong_codes_and_tokens_are_refused(world: World) -> None:
+    with app(world) as client, client.websocket_connect("/ws") as first:
+        first.send_json({"type": "create", "size": 1, "name": "Ann"})
+        welcome = first.receive_json()
+        padded = f"  {welcome['code']}    "  # 10 characters: would match once stripped
+        with client.websocket_connect("/ws") as long_code:
+            long_code.send_json({"type": "resume", "code": padded, "token": welcome["token"]})
+            assert long_code.receive_json() == {"type": "error", "message": REFUSED}
+        with client.websocket_connect("/ws") as long_token:
+            long_token.send_json({"type": "resume", "code": welcome["code"], "token": "x" * 65})
+            assert long_token.receive_json() == {"type": "error", "message": REFUSED}
+        with client.websocket_connect("/ws") as bye:
+            bye.send_json({"type": "leave", "code": padded, "token": welcome["token"]})
+            with pytest.raises(WebSocketDisconnect):
+                bye.receive_json()  # ignored: no left, no error
+        settle(client)
+        assert health(client) == {"ok": True, "rooms": 1, "players": 1}
+
+
 def test_rooms_count_against_the_address_that_created_them(world: World) -> None:
     a = {"cf-connecting-ip": "203.0.113.7"}
     b = {"cf-connecting-ip": "198.51.100.9"}

@@ -95,6 +95,9 @@ SIZES = (1, 2, 3)
 ROUNDS = (3, 6)
 CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"  # no I or O
 NAME_MAX = 16
+#: Longest room code and token a resume or leave hello may carry (the real ones are 4 and 22).
+CODE_MAX = 8
+TOKEN_MAX = 64
 #: Seconds a host can be away before a connected player takes the host role.
 HOST_AWAY_S = 10.0
 #: WebSocket close code (and reason "replaced") for a socket that a resume took over.
@@ -357,6 +360,8 @@ def create_app(
 
     def find_member(code: str, token: str) -> tuple[Room, Member] | None:
         """The member of room ``code`` whose token matches (constant-time compare)."""
+        if len(code) > CODE_MAX or len(token) > TOKEN_MAX:
+            return None
         room = rooms.get(code.strip().upper())
         if room is None:
             return None
