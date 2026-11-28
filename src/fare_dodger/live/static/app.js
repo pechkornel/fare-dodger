@@ -445,7 +445,7 @@ function connect(hello) {
       menuError(msg.message);
     } else if (msg.type === "lobby") {
       showLobby(msg);
-    } else {
+    } else if (msg.type === "snapshot") {
       // Draw only the newest snapshot (on the next frame), so a slow frame never builds up
       // a queue of stale ones; keep every snapshot's messages.
       pendingEvents.push(...msg.events);
