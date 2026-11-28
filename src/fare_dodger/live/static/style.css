@@ -218,9 +218,10 @@ html, body { margin: 0; height: 100%; background: #f4e9d0; color: var(--ink);
 #follow { position: absolute; bottom: 76px; left: 50%; transform: translateX(-50%); z-index: 1000;
   padding: 8px 16px; cursor: pointer; font: inherit; font-weight: 600; background: var(--sun); }
 
-#overlay { position: absolute; inset: 0; z-index: 2000; display: grid; place-items: center;
-  background: rgba(43, 33, 24, 0.45); }
-#overlay[hidden] { display: none; }
+#overlay, #replaced { position: absolute; inset: 0; z-index: 2000; display: grid;
+  place-items: center; background: rgba(43, 33, 24, 0.45); }
+#replaced { z-index: 3500; }
+#overlay[hidden], #replaced[hidden] { display: none; }
 .card { padding: 22px 28px; text-align: center; max-width: min(440px, calc(100vw - 32px));
   animation: pop 0.4s ease-out; box-shadow: 8px 8px 0 var(--ink); }
 .history { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin: 4px 0 8px; }
@@ -411,7 +412,8 @@ body.in-menu #follow { display: none !important; }
 /* No page scroll, page zoom or pull-to-refresh while a match is on screen. */
 body.touch.playing { touch-action: none; }
 /* Menu, lobby and result cards scroll inside themselves. */
-body.touch #menu .card, body.touch #lobby .card, body.touch #overlay .card {
+body.touch #menu .card, body.touch #lobby .card, body.touch #overlay .card,
+body.touch #replaced .card {
   touch-action: pan-y; max-height: 100vh; max-height: 100dvh; overflow-y: auto;
   overscroll-behavior: contain; }
 
@@ -696,7 +698,8 @@ body.touch .how .touch-only { display: list-item; }
 body.touch .how .desk-only { display: none; }
 
 /* Menu, lobby and result cards: full-width cards at the bottom (thumb reach), 48 px buttons. */
-body.touch #menu, body.touch #lobby, body.touch #overlay { place-items: end center; }
+body.touch #menu, body.touch #lobby, body.touch #overlay, body.touch #replaced {
+  place-items: end center; }
 body.touch .card {
   width: 100%; max-width: none; border-radius: 22px 22px 0 0; border-bottom-width: 0;
   padding: 16px calc(16px + var(--sar)) calc(16px + var(--sab)) calc(16px + var(--sal));

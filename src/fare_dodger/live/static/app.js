@@ -221,6 +221,7 @@ function goToMenu() {
   clearSession();
   for (const k of Object.keys(keys)) keys[k] = false;
   $("lobby").hidden = true;
+  $("replaced").hidden = true;
   showMenu();
   district = -1;
   loadBackdrop();
@@ -535,9 +536,11 @@ function clearDynamic() {
 
 // --- connection: connect, resume after a drop, watchdog -------------------------------------
 //
-// The server sends `welcome` {pid, token, code} after create, join, solo and resume. We keep
-// {code, token} in sessionStorage: after a dropped connection (or a reload) `resume` takes the
-// seat back, as long as the server still holds it (60 s in multiplayer, a long while solo).
+// The server sends `welcome` {pid, token, code, grace_s} after create, join, solo and resume.
+// We keep {code, token} in sessionStorage: after a dropped connection (or a reload) `resume`
+// takes the seat back, as long as the server still holds it (grace_s). A socket that a resume
+// from another tab replaced is closed with code 4001: we do not resume on our own then (two
+// tabs would take the seat back and forth), only when the player taps "Play here".
 
 const SESSION_KEY = "fare-dodger-session";
 const WATCHDOG_TICK_MS = 1000;
@@ -549,6 +552,7 @@ const ATTEMPT_TIMEOUT_MS = 5000;   // a connecting socket that says nothing is d
 // are only for a server that does not send it.
 const GIVE_UP_MARGIN_MS = 10000;
 const GIVE_UP_FALLBACK_MS = { multi: 70000, solo: 600000 };
+const CLOSE_REPLACED = 4001;      // the server closed this socket: another tab took the seat
 const LEAVE_WAIT_MS = 2000;       // how long to wait for the server to free a seat
 const REFUSED = "Could not reconnect to the game.";
 
@@ -643,12 +647,22 @@ function openSocket(hello) {
       pending = msg;
     }
   };
-  socket.onclose = () => {
+  socket.onclose = (ev) => {
     if (leaving || ws !== socket) return;
+    if (ev.code === CLOSE_REPLACED) { showReplaced(); return; }
     if (reconnect.on) scheduleRetry();
     else if (loadSession()) startReconnect();
     else refused("Lost the connection to the server.");
   };
+}
+
+// Another tab took the seat. Nothing reconnects by itself; "Play here" takes it back.
+function showReplaced() {
+  stopReconnect();
+  seenSnapshot = false;
+  for (const k of Object.keys(keys)) keys[k] = false;
+  touch?.releaseAll();
+  $("replaced").hidden = false;
 }
 
 // The server said no (or the game is over): the saved place is useless, show why.
@@ -1472,6 +1486,17 @@ $("join-code").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("
 $("switch-team").addEventListener("click", () => send({ type: "team" }));
 $("start-game").addEventListener("click", () => send({ type: "start" }));
 $("leave-lobby").addEventListener("click", () => quitToMenu());
+$("play-here").addEventListener("click", () => {
+  const session = loadSession();
+  $("replaced").hidden = true;
+  if (!session) { goToMenu(); return; }
+  connect({ type: "resume", code: session.code, token: session.token, solo: session.solo });
+});
+// The other tab holds the seat: leave it alone (no `leave`), just forget it here.
+$("replaced-menu").addEventListener("click", () => {
+  $("replaced").hidden = true;
+  goToMenu();
+});
 $("rejoin").addEventListener("click", () => {
   const session = loadSession();
   if (!session) { showRejoin(); return; }
