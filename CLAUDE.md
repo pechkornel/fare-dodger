@@ -36,7 +36,7 @@ gtfs/ (download, load with polars) -> network/ (build, merge, patterns, transfer
 - `network/`: platforms to station nodes, manual merges, footpaths, route patterns, `timetable.py`.
 - `routing/`: RAPTOR (`raptor.py`, `reachable()`), journeys.
 - `game/`, `bots/`, `sim/`: phase 1 rules engine, bots (`belief.py`, `greedy_dodger.py`, `random_bot.py`), seeded multiprocess simulation.
-- `live/`: phase 2. `server.py` (HTTP + `/ws` WebSocket rooms, `/healthz`), `match.py` and `game.py` (match and round logic), `districts.py` (pool of 21 districts, loaded lazily), `streets.py`, `buildings.py`, `cafes.py`, `water.py`, `landmarks.py` (OpenStreetMap layers), `bots.py`, `dodger_bot.py`, `balance.py`, `admin.py`, `static/` (plain JS front end, no build step).
+- `live/`: phase 2. `server.py` (HTTP + `/ws` WebSocket rooms, `/healthz`), `match.py` and `game.py` (match and round logic), `districts.py` (pool of 21 districts, loaded lazily), `streets.py`, `buildings.py`, `cafes.py`, `water.py`, `landmarks.py` (OpenStreetMap layers), `bots.py`, `dodger_bot.py`, `balance.py`, `admin.py`, `static/` (plain JS front end, no build step; `touch.js` is the touch controls and phone layout, loaded only on coarse pointers, and `manifest.webmanifest` with `icons/` is for Add to Home Screen).
 - `config.py` (pydantic models) and `workspace.py` load TOML from `configs/`: `default.toml` (documents every setting), `live.toml`, `balance.toml`, `station_overrides.toml` (manual station merges).
 - Design decisions are ADRs in `docs/decisions/`; plan and progress in `docs/plan.md`.
 

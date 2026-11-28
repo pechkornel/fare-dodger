@@ -1,7 +1,7 @@
 # Plan: play the live game on phones
 
 - Branch: `feat/mobile-play` (one branch, one PR)
-- Status: proposed, waiting for approval
+- Status: built
 - Date: 2026-11-28
 
 ## Goal
@@ -301,3 +301,46 @@ Not touched: `vendor/`, the game rules (except the solo pause), bots, `admin.*`.
 - Analog joystick: an optional `dir` angle in `keys`, so movement is not limited to 8 ways.
 - Spectating, or getting your seat back next round after the grace has run out.
 - Haptics for catches and inspections (Android only).
+
+## Outcome
+
+Built on `feat/mobile-play`, one commit per task. ADR: [0020](../decisions/0020-mobile-play.md).
+
+What was built:
+- Task 0: before screenshots (`docs/img/mobile/before/`).
+- Task 1: server resume (welcome, token, `resume`, `leave`, away members, grace
+  `FARE_DODGER_RESUME_S`, solo pause) with tests in `tests/test_live_resume.py`.
+- Task 2: touch foundation (`touch.js`, viewport and dvh, gesture handling, map padding).
+- Task 3: joystick and sprint ring.
+- Task 4: buttons and long-press ping.
+- Task 5 (departures by tap with Pick) and task 6 (phone layout), built in the order 6
+  then 5.
+- Task 7: reconnect banner, Rejoin, wake lock.
+- Task 8: detail level (low by default on phones), Detail row, `?fps=1`, `?detail=`.
+- Task 9: manifest and icons, with a server test.
+- Task 10: after screenshots (`docs/img/mobile/after/`), ADR, changelog, README.
+
+Deviations from the plan:
+- Tasks 5 and 6 were swapped: the layout came first, so the departure taps were built into
+  the bottom sheet.
+- Task 8b (flat 2D mode) was not built. It waits for an fps check on a real phone, because
+  it would change what the Dodger sees.
+- In landscape the Pick button sits on its own line in the row.
+- In portrait the big minimap folds the stop sheet in, so the two do not overlap.
+
+Open items for you (not checkable on a Mac):
+- iOS Safari: pinch and `gesturestart` (the page must not zoom during a match).
+- Safe-area insets on a phone with a notch, in both orientations.
+- Frame rate with `?fps=1`, on low and on high detail, on a real mid-range phone. If low is
+  under 30 fps, decide on the flat mode.
+- Reconnect after a real network change (Wi-Fi to mobile data).
+- Add to Home Screen on iOS and on Android (does Chrome offer a full Install?).
+
+Suggested follow-ups:
+- Analog joystick (an optional `dir` angle in `keys`).
+- Get your seat back after the grace has run out.
+- Desktop: hovering a departure marks all rows of the same line (pre-existing).
+- `fare-dodger play --no-osm` still downloads the landmarks.
+- `--seed` does not fix the first role, the start time or the spawn.
+- A unit test harness for `touch.js`.
+- A script in the repo that renders the icon PNGs from `icon.svg`.

@@ -28,6 +28,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   of 383 ms.
 
 ### Changed
+- Live game: a solo match pauses while you are away (a phone lock, a network change), for up
+  to 10 minutes. In multiplayer your character stands still for up to 60 seconds
+  (`FARE_DODGER_RESUME_S`), then a bot takes the seat as before.
+- Live game: Leave and Esc tell the server to drop you at once. Closing the tab or losing the
+  connection no longer does.
+- Live game: score and help text write "1:0" and "1 to 6" instead of dashes.
+- Live game: the menu has a Detail row (low or high, remembered).
+- Live game server: sends `welcome` (player, resume token, room code) before the first lobby
+  or snapshot message. The client ignores messages it does not know.
 - Live game: faster rounds. A round is 30 timetable minutes (about 3⅓ real minutes, was 4),
   and the Bounty Hunters get a report every 120 timetable seconds (13 real seconds, was 20).
   In a balance spree over four districts the bot Dodger escaped 47% (the old rules: 39%), and
@@ -35,6 +44,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
   55-60% even with reports every 10 seconds.
 
 ### Added
+- Live game on phones, in portrait and landscape (ADR 0020). Touch is detected with
+  `(pointer: coarse)`, and `touch.js` loads only there; desktop is unchanged.
+  - Touch controls: a floating 8-way joystick, a hold-to-sprint button with a stamina ring,
+    buttons for menu, sound, compass, fullscreen (where supported), ticket and coffee, a long
+    press on the map to ping, and tap a departure to preview it, tap again (or Pick) to wait.
+    Pinch zooms and two fingers turn the map while following.
+  - Phone layout: a bottom sheet for stops, a compact HUD strip that expands on a tap, a
+    foldable minimap, safe-area insets and a touch help card (the "?" button).
+  - Reconnect to the same match: after a dropped connection the game shows Reconnecting and
+    takes your seat back, and after a reload the menu offers Rejoin game. A screen wake lock
+    keeps the phone awake during a match, where supported.
+  - Web app manifest and icons, so Add to Home Screen opens the game fullscreen.
+  - `?fps=1` frame-rate readout and `?detail=low|high`, plus the Detail menu toggle (low by
+    default on phones).
 - Live game: sprint. Hold Shift to run 1.6 times as fast for about 5 real seconds; the ⚡
   stamina bar refills over 12 seconds, and a spent sprint needs a quarter of it back. Both
   sides can sprint; the bots don't.
@@ -119,7 +142,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Live game: a room no longer closes in the middle of a match after 2 minutes without a key
   pressed. A Dodger hiding still or riding a long way is playing. During a match the limit
   is five times `FARE_DODGER_IDLE_S`, so 10 minutes by default.
-- Live game: 1–6 waits for the departure that was on screen. Before, a vehicle leaving
+- Live game: 1 to 6 waits for the departure that was on screen. Before, a vehicle leaving
   just as you pressed shifted the list, and you waited for the line below it.
 - Live game: nobody can join or switch teams while a match is loading its first district.
   Before, a player who joined then was left out of the match and stuck in the lobby.
@@ -164,7 +187,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 - Live game: packages. Dodgers start with 1,000 Ft (was 2,000) and earn 1,200 Ft per
-  delivery: take a 📦 with E, carry it to the 🏁 600–1,600 m away (marked on the map, the
+  delivery: take a 📦 with E, carry it to the 🏁 600 to 1,600 m away (marked on the map, the
   minimap and an edge arrow). Only the Dodgers see packages; a caught Dodger loses theirs.
   ADR 0013.
 
