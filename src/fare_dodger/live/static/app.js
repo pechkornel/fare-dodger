@@ -150,12 +150,22 @@ function menuError(message) {
 }
 
 // Opens a connection and says what we want: {type: "solo" | "create" | "join", ...}.
-function openGame(hello) {
-  menuError("");
-  clearSession();
-  shownRound = null;
-  match = null;
-  connect(hello);
+// A seat saved from an earlier game is given up first, so the server does not keep it.
+let opening = false;   // a game is being opened (ignores a second tap while we wait)
+async function openGame(hello) {
+  if (opening) return;
+  opening = true;
+  try {
+    menuError("");
+    const old = loadSession();
+    if (old) await leaveSeat(old);
+    clearSession();
+    shownRound = null;
+    match = null;
+    connect(hello);
+  } finally {
+    opening = false;
+  }
 }
 
 function showLobby(lobby) {
@@ -529,6 +539,7 @@ const RETRY_MS = [500, 1000, 2000, 4000]; // then every 5 s
 const RETRY_LAST_MS = 5000;
 const ATTEMPT_TIMEOUT_MS = 5000;   // a connecting socket that says nothing is dropped
 const GIVE_UP_MS = { multi: 70000, solo: 600000 };
+const LEAVE_WAIT_MS = 2000;       // how long to wait for the server to free a seat
 const REFUSED = "Could not reconnect to the game.";
 
 let lastMessageAt = 0;      // performance.now() of the last message from the server
@@ -557,6 +568,28 @@ function showRejoin() {
   const session = loadSession();
   $("rejoin").hidden = !session;
   if (session) $("rejoin-code").textContent = session.code;
+}
+
+// Gives up a saved seat on a fresh socket: the `leave` hello with its code and token. Resolves
+// when the server has closed the socket, or after LEAVE_WAIT_MS, whichever comes first.
+function leaveSeat(session) {
+  return new Promise((resolve) => {
+    let socket;
+    const done = () => {
+      clearTimeout(timer);
+      try { socket?.close(); } catch { /* already closed */ }
+      resolve();
+    };
+    const timer = setTimeout(done, LEAVE_WAIT_MS);
+    try {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      socket = new WebSocket(`${proto}://${location.host}/ws`);
+    } catch { done(); return; }
+    socket.onopen = () => socket.send(JSON.stringify(
+      { type: "leave", code: session.code, token: session.token }));
+    socket.onclose = done;
+    socket.onerror = done;
+  });
 }
 
 function connect(hello) {
