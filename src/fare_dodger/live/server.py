@@ -688,7 +688,8 @@ def create_app(
 
     def handle(room: Room, pid: str, msg: dict[str, Any]) -> None:
         kind = msg.get("type")
-        room.last_input = clock()
+        if is_real_input(msg):
+            room.last_input = clock()
         match = room.match
         host = room.host == pid
         if match is None:
@@ -808,6 +809,21 @@ def create_app(
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app
+
+
+#: Message types that are a player doing something, so the room is not idle.
+ACTION_TYPES = frozenset(
+    {"use", "wait", "ticket", "coffee", "mark", "next", "restart", "team", "start"}
+)
+
+
+def is_real_input(msg: dict[str, Any]) -> bool:
+    """Whether ``msg`` counts for the idle clock. A keys message counts only when a direction
+    or sprint is held: the client sends an all-false one after every resume and page hide."""
+    kind = msg.get("type")
+    if kind == "keys":
+        return any(msg.get(k) for k in ("up", "down", "left", "right", "sprint"))
+    return isinstance(kind, str) and kind in ACTION_TYPES
 
 
 def apply_message(game: LiveGame, msg: dict[str, Any], pid: str | None = None) -> None:

@@ -589,6 +589,30 @@ def test_only_real_input_moves_the_idle_clock(world: World) -> None:
             assert room.last_input == typed  # nor is a resume
 
 
+def test_junk_and_an_all_false_keys_message_do_not_move_the_idle_clock(world: World) -> None:
+    clock = Clock()
+    with app(world, clock, idle_s=1000.0) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "solo", "role": "dodger"})
+        welcome = ws.receive_json()
+        until(ws, "snapshot")
+        room = server_rooms(client)[welcome["code"]]
+        start = room.last_input
+        clock.advance(5.0)
+        settle(client)
+        ws.send_json({"type": "x"})
+        ws.send_json({"type": "keys"})  # what the client sends after a resume or a page hide
+        ws.send_json({"type": "keys", "up": False, "sprint": False, "bearing": 1.5})
+        ws.send_json({"nothing": True})
+        ws.send_json({"type": ["use"]})
+        settle(client)
+        assert room.last_input == start
+        ws.send_json({"type": "keys", "up": True})
+        wait_for(lambda: room.last_input == clock.now)
+        clock.advance(5.0)
+        ws.send_json({"type": "keys", "sprint": True})
+        wait_for(lambda: room.last_input == clock.now)
+
+
 def test_the_idle_limit_still_closes_a_paused_solo_room_that_it_reaches_first(
     world: World,
 ) -> None:
