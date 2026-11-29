@@ -743,3 +743,81 @@ def test_a_create_refused_by_the_address_cap_closes_no_other_room(world: World) 
             with client.websocket_connect("/ws", headers=y) as back:
                 resume(back, welcome)
                 assert back.receive_json()["type"] == "welcome"
+
+
+TOO_MANY = "Too many tries from this connection. Wait a minute and try again."
+
+
+def hello_from(client: TestClient, address: str, kind: str = "resume") -> dict[str, Any]:
+    """Send one resume or leave hello with a wrong token from ``address``; return the reply.
+
+    A leave with a token that matches nothing just closes: that returns ``{"type": "closed"}``.
+    """
+    with client.websocket_connect("/ws", headers={"cf-connecting-ip": address}) as ws:
+        ws.send_json({"type": kind, "code": "ZZZZ", "token": "wrong"})
+        try:
+            return cast(dict[str, Any], ws.receive_json())
+        except WebSocketDisconnect:
+            return {"type": "closed"}
+
+
+def test_limit_defaults() -> None:
+    assert Limits().resume_attempts == 30
+    assert Limits().resume_window_s == 60.0
+
+
+def test_resume_attempts_are_limited_per_address(world: World) -> None:
+    with app(world, resume_attempts=2, max_per_ip=5) as client:
+        address = "203.0.113.7"
+        refused = {"type": "error", "message": REFUSED}
+        assert hello_from(client, address) == refused
+        assert hello_from(client, address) == refused
+        assert hello_from(client, address) == {"type": "error", "message": TOO_MANY}
+        # The server is fine, and another address is not affected.
+        assert health(client)
+        assert hello_from(client, "203.0.113.8") == refused
+        with client.websocket_connect("/ws", headers={"cf-connecting-ip": address}) as ws:
+            ws.send_json({"type": "create", "size": 1, "name": "Ann"})
+            assert ws.receive_json()["type"] == "welcome"
+
+
+def test_the_limit_window_ends(world: World) -> None:
+    clock = Clock()
+    with app(world, clock, resume_attempts=1, resume_window_s=60.0) as client:
+        address = "203.0.113.7"
+        assert hello_from(client, address)["message"] == REFUSED
+        assert hello_from(client, address)["message"] == TOO_MANY
+        clock.advance(60.0)
+        assert hello_from(client, address)["message"] == REFUSED
+
+
+def test_leave_hellos_share_the_budget(world: World) -> None:
+    with app(world, resume_attempts=2) as client:
+        address = "203.0.113.7"
+        assert hello_from(client, address, "leave") == {"type": "closed"}
+        assert hello_from(client, address, "leave") == {"type": "closed"}
+        assert hello_from(client, address)["message"] == TOO_MANY
+        assert hello_from(client, address, "leave")["message"] == TOO_MANY
+
+
+def test_the_limit_groups_ipv6_by_64(world: World) -> None:
+    with app(world, resume_attempts=1) as client:
+        assert hello_from(client, "2001:db8:1:2::1")["message"] == REFUSED
+        assert hello_from(client, "2001:db8:1:2::2")["message"] == TOO_MANY
+        assert hello_from(client, "2001:db8:1:3::1")["message"] == REFUSED
+
+
+def test_valid_resumes_count_but_work_inside_the_limit(world: World) -> None:
+    with app(world, resume_attempts=3, max_per_ip=5, resume_s=30.0) as client:
+        address = {"cf-connecting-ip": "203.0.113.7"}
+        with client.websocket_connect("/ws", headers=address) as host:
+            host.send_json({"type": "create", "size": 1, "name": "Ann"})
+            welcome = host.receive_json()
+            # Three valid resumes use the whole budget (the create is not counted).
+            for _ in range(3):
+                with client.websocket_connect("/ws", headers=address) as again:
+                    resume(again, welcome)
+                    assert until(again, "welcome")["code"] == welcome["code"]
+            with client.websocket_connect("/ws", headers=address) as fourth:
+                resume(fourth, welcome)
+                assert fourth.receive_json() == {"type": "error", "message": TOO_MANY}

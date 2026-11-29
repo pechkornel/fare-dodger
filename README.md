@@ -174,10 +174,12 @@ user) with a Compose file: a `game` service on port **8001**, and an optional `t
 git clone https://github.com/pechkornel/fare-dodger.git && cd fare-dodger
 cp .env.example .env            # set PUID/PGID (`id -u`, `id -g`) and, for the tunnel, the token
 mkdir -p data                   # the feed, OpenStreetMap layers and built networks live here
-docker compose up -d --build    # the game on http://<server>:8001/
+docker compose up -d --build    # the game on http://127.0.0.1:8001/ (on the server)
 docker compose --profile tunnel up -d   # also start cloudflared
 docker compose logs -f game
 ```
+
+Set `GAME_BIND=0.0.0.0` in `.env` to play from other machines on your network.
 
 - **First start:** the game downloads the BKK feed (62 MB) and builds the first district.
   Then it downloads the other districts' OpenStreetMap streets, buildings, cafés and water in
@@ -195,18 +197,23 @@ docker compose logs -f game
   waits for it.
 - **Cloudflare Tunnel:** create a tunnel in Cloudflare Zero Trust (Networks > Tunnels), copy
   its token into `CLOUDFLARE_TUNNEL_TOKEN` in `.env`, and give it a public hostname pointing at
-  `http://game:8001`. WebSockets work through tunnels without extra settings. To reach the game
-  only through the tunnel, set `GAME_BIND=127.0.0.1`.
+  `http://game:8001`. WebSockets work through tunnels without extra settings. The game is
+  published on `127.0.0.1` only by default (`GAME_BIND`), so it is reached through the tunnel;
+  the tunnel does not need the host port.
 - **Safety caps** (environment variables in `.env`):
 
   | Variable | Default | What |
   |---|---:|---|
   | `FARE_DODGER_MAX_MATCHES` | 20 | rooms (lobbies and matches) at once. When the server is full, a room whose players have all been away for at least half their seat hold is closed for a new game (the one away the longest). If there is none, the game is refused |
-  | `FARE_DODGER_MAX_MATCHES_PER_IP` | 2 | rooms one address can be in at once. A room counts against the address that created or joined it (`CF-Connecting-IP` behind the tunnel) |
+  | `FARE_DODGER_MAX_MATCHES_PER_IP` | 2 | rooms one address can be in at once. A room counts against the address that created or joined it (`CF-Connecting-IP` behind the tunnel). An IPv6 address counts by its /64 network, an IPv4-mapped IPv6 address as its IPv4 address |
   | `FARE_DODGER_IDLE_S` | 120 | a room closes after this many seconds without input from anyone (five times that during a match) |
   | `FARE_DODGER_RESUME_S` | 60 | seconds a player who lost the connection can take their place back, before a bot does |
   | `FARE_DODGER_RESUME_SOLO_S` | 120 | the same for a solo match, which is paused while its player is away |
-  | `FARE_DODGER_TRUSTED_PROXIES` | loopback and private ranges | comma-separated CIDRs; `CF-Connecting-IP` is believed only from a connection that comes from one of them. Empty means the default, `none` trusts nobody |
+  | `FARE_DODGER_TRUSTED_PROXIES` | the tunnel's address (`TUNNEL_IP`) in compose; loopback and private ranges outside compose | comma-separated CIDRs; `CF-Connecting-IP` is believed only from a connection that comes from one of them. Empty means the default, `none` trusts nobody |
+  | `GAME_SUBNET`, `TUNNEL_IP` | 10.213.77.0/24, 10.213.77.10 | the compose network and the tunnel's fixed address in it. Change both if the subnet clashes with another network |
+
+  Resume and leave attempts are limited to 30 a minute per address (grouped the same way).
+  This is a constant, not a setting.
 
   The numbers must be positive (the two room caps whole numbers). Empty means the default;
   any other value stops the server at startup with a message naming the variable.
@@ -214,12 +221,13 @@ docker compose logs -f game
   A room closes when its last player's seat is given up: when the seat hold runs out, at
   once on a leave, or at the idle limit. A closed WebSocket alone does not close a room.
 
-  `CF-Connecting-IP` is believed only when the connection comes from a trusted proxy. Behind
-  the tunnel the default covers it, because cloudflared reaches the game from a private Docker
-  address. Anything else that can reach the game from a private address (another container, or
-  a machine on your local network) could send the header itself and dodge the per-address cap.
-  So keep `GAME_BIND=127.0.0.1`, which does not publish the game on your network, or narrow
-  `FARE_DODGER_TRUSTED_PROXIES` to the tunnel's own address.
+  `CF-Connecting-IP` is believed only when the connection comes from a trusted proxy. In
+  compose the tunnel container has a fixed address (`TUNNEL_IP`), and only that address is
+  trusted. A connection through the published port arrives from the Docker gateway, so it
+  counts by that address and cannot set the header. Outside compose the code default trusts
+  loopback and private ranges; there, anything that reaches the game from a private address
+  (another container, a machine on your local network) could send the header itself and dodge
+  the per-address cap, so narrow `FARE_DODGER_TRUSTED_PROXIES` to your proxy.
 - **Memory:** measured on the first start (Docker, cold network cache, feed and OSM layers
   already downloaded):
   - the Python process peaked at **859 MiB** while building the networks;

@@ -36,21 +36,23 @@ while playing (not to a player who is away). Errors arrive as ``{"type": "error"
 
 Safety caps (environment variables, for a public server): at most ``FARE_DODGER_MAX_MATCHES``
 rooms at once (20), at most ``FARE_DODGER_MAX_MATCHES_PER_IP`` rooms per client address (2;
-behind Cloudflare the ``CF-Connecting-IP`` header, believed only from a peer inside
-``FARE_DODGER_TRUSTED_PROXIES``: loopback and private ranges by default), and a room
-closes when its last player leaves or after ``FARE_DODGER_IDLE_S`` seconds (120) without
-input from anyone; five times that while a match is being played, since standing still is
-part of the game.
+an IPv6 address counts by its /64; behind Cloudflare the ``CF-Connecting-IP`` header,
+believed only from a peer inside ``FARE_DODGER_TRUSTED_PROXIES``: loopback and private
+ranges by default), and a room closes when its last player leaves or after
+``FARE_DODGER_IDLE_S`` seconds (120) without input from anyone; five times that while a
+match is being played, since standing still is part of the game.
 
 When a socket closes the player is "away", not gone: the seat is held and the character
 stands still (keys cleared). ``resume`` with the matching code and token (no per-address
-check, since a phone can change network) swaps in the new socket. After
+room cap check, since a phone can change network) swaps in the new socket. After
 ``FARE_DODGER_RESUME_S`` seconds (60) away a bot takes the seat, as for a ``leave``. A solo
 match is paused while its only player is away, and then waits ``FARE_DODGER_RESUME_SOLO_S``
 seconds (120) instead. The ``leave`` hello (code and token) frees a held seat at once; it
 answers ``{"type": "left"}`` and closes, and a token that matches nothing just closes. When
 the server is full, a new room replaces the room that has been fully away the longest.
-A wrong or expired token gets an ``error`` and the socket is closed.
+A wrong or expired token gets an ``error`` and the socket is closed. At most 30 resume or
+leave hellos a minute per address are accepted; over that the socket gets an ``error`` and a
+close.
 """
 
 from __future__ import annotations
@@ -78,6 +80,7 @@ from fare_dodger.live.admin import Admin, memory_mib
 from fare_dodger.live.districts import DistrictPool
 from fare_dodger.live.game import AHEAD_M, Keys, LiveGame, Role, world_view
 from fare_dodger.live.match import District, Match, Team
+from fare_dodger.live.ratelimit import AttemptLimiter
 
 STATIC_DIR = Path(__file__).parent / "static"
 # Some platforms (the Windows registry) do not know the manifest type.
@@ -105,6 +108,9 @@ TOKEN_MAX = 64
 HOST_AWAY_S = 10.0
 #: WebSocket close code (and reason "replaced") for a socket that a resume took over.
 REPLACED_CODE = 4001
+#: Most addresses the resume and leave limiter tracks at once (the oldest window goes first).
+MAX_LIMITER_KEYS = 4096
+TOO_MANY_TRIES = "Too many tries from this connection. Wait a minute and try again."
 
 
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -126,6 +132,18 @@ def parse_ip(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     except ValueError:
         return None
     return ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped else ip
+
+
+def address_key(text: str) -> str:
+    """What the per-address cap counts: an IPv4 address as is, an IPv6 address by its /64
+    (one subscriber gets a whole /64, so single addresses would dodge the cap), an
+    IPv4-mapped one as its IPv4 address; anything unparsable (``"?"``) unchanged."""
+    ip = parse_ip(text)
+    if ip is None:
+        return text
+    if isinstance(ip, ipaddress.IPv6Address):
+        return str(ipaddress.ip_network((ip, 64), strict=False))
+    return str(ip)
 
 
 def client_ip(headers: Mapping[str, str], peer: str | None, trusted: Sequence[IPNetwork]) -> str:
@@ -157,6 +175,9 @@ class Limits:
     resume_s: float = 60.0
     #: Seconds a solo match (paused while its only player is away) waits for them.
     resume_solo_s: float = 120.0
+    #: Resume and leave hellos one address may send in ``resume_window_s`` (not an env setting).
+    resume_attempts: int = 30
+    resume_window_s: float = 60.0
     #: Networks of the proxies (the tunnel) whose ``CF-Connecting-IP`` header is believed.
     trusted_proxies: tuple[IPNetwork, ...] = parse_networks(DEFAULT_TRUSTED_PROXIES)
 
@@ -212,6 +233,7 @@ class Member:
     pid: str
     name: str
     ws: WebSocket
+    #: The grouped address key (see ``address_key``), not the raw socket address.
     ip: str
     team: int
     #: Secret that proves a returning socket is this player (sent once, in ``welcome``).
@@ -220,7 +242,7 @@ class Member:
     away_since: float | None = None
     #: The ``welcome`` has been sent: only then do lobby and snapshot messages follow.
     welcomed: bool = False
-    #: The address that created or joined the room, the one the per-address cap counts. A
+    #: The address key that created or joined the room, the one the per-address cap counts. A
     #: resume changes ``ip`` (the phone moved) but never this.
     origin_ip: str = ""
 
@@ -308,6 +330,7 @@ def create_app(
     pool = districts if isinstance(districts, DistrictPool) else DistrictPool.of(districts)
     views: dict[int, dict[str, Any]] = {}
     caps = limits or Limits.from_env()
+    hellos = AttemptLimiter(caps.resume_attempts, caps.resume_window_s, MAX_LIMITER_KEYS)
     rooms: dict[str, Room] = {}
     app.state.rooms = rooms
 
@@ -738,7 +761,9 @@ def create_app(
     @app.websocket("/ws")
     async def play(ws: WebSocket) -> None:
         await ws.accept()
-        ip = client_ip(ws.headers, ws.client.host if ws.client else None, caps.trusted_proxies)
+        ip = address_key(
+            client_ip(ws.headers, ws.client.host if ws.client else None, caps.trusted_proxies)
+        )
         pid = secrets.token_hex(6)
         role = ws.query_params.get("role")
         try:
@@ -752,6 +777,8 @@ def create_app(
             kind = hello.get("type")
             member = Member(pid, clean_name(hello.get("name"), "Player"), ws, ip, 0)
             if kind == "resume":
+                if not hellos.allow(ip, clock()):
+                    raise RefusedError(TOO_MANY_TRIES)
                 found = find_member(str(hello.get("code", "")), str(hello.get("token", "")))
                 if found is None:
                     raise RefusedError(RESUME_REFUSED)
@@ -765,6 +792,8 @@ def create_app(
                         code=REPLACED_CODE, reason="replaced"
                     )  # a half-open old socket must not linger
             elif kind == "leave":
+                if not hellos.allow(ip, clock()):
+                    raise RefusedError(TOO_MANY_TRIES)
                 found = find_member(str(hello.get("code", "")), str(hello.get("token", "")))
                 if found is not None:
                     room, member = found
