@@ -333,7 +333,7 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
   animation: bump 1.2s ease-in-out infinite; }
 .edge-arrow .arrow i { font-style: normal; display: block; line-height: 1; }
 .edge-arrow.spot .arrow { background: #ffd84a; color: var(--ink); }
-.edge-arrow .goal-dist, #ping-dist, #goal-dist, #spot-dist { padding: 1px 8px; border: 2px solid var(--ink); border-radius: 999px;
+.edge-arrow .goal-dist, #ping-dist, #goal-dist, #spot-dist { white-space: nowrap; padding: 1px 8px; border: 2px solid var(--ink); border-radius: 999px;
   background: #fff; font-size: 13px; font-weight: 700; }
 
 /* --- get on / get off switch ---------------------------------------------------------- */
@@ -717,11 +717,13 @@ body.touch.tags #tag-line { top: calc(var(--strip-bottom) + 8px); left: calc(52p
   text-overflow: ellipsis; max-width: calc(100vw - 52px - 128px - var(--sal) - var(--sar)); }
 body.touch.tags #feed { top: calc(var(--strip-bottom) + 44px); }
 body.touch #tag-hint { display: none; }
-body.touch #countdown.plan { inset: calc(var(--strip-bottom) + 44px) auto auto 50%;
-  max-width: calc(100vw - 24px); }
+body.touch #countdown.plan { inset: calc(var(--strip-bottom) + 44px) auto auto calc(12px + var(--sal));
+  transform: none; flex-direction: row; align-items: flex-start; gap: 8px;
+  width: calc(100vw - 150px - var(--sal) - var(--sar)); }
 body.touch #countdown.plan .number { font-size: 40px; -webkit-text-stroke: 3px var(--ink);
   text-shadow: 3px 3px 0 var(--ink); }
-body.touch #countdown.plan .what { white-space: normal; text-align: center; font-size: 14px; }
+body.touch #countdown.plan .what { white-space: normal; text-align: left; font-size: 12px;
+  margin-top: 0; max-width: none; }
 
 /* Banners fit 390 px. */
 body.touch #burst-text { font-size: 30px; padding: 56px 58px; max-width: calc(100vw - 24px); }
@@ -808,7 +810,8 @@ body.touch .big-emoji { font-size: 52px; }
   body.touch.tags #tag-line { top: calc(var(--sat) + 66px); left: calc(352px + var(--sal));
     max-width: calc(100vw - 352px - 320px - var(--sal) - var(--sar)); }
   body.touch.tags #feed { top: calc(var(--sat) + 102px); }
-  body.touch #countdown.plan { inset: calc(var(--sat) + 102px) auto auto 50%; }
+  body.touch #countdown.plan { inset: calc(var(--sat) + 102px) auto auto 50%;
+    transform: translateX(-50%); width: auto; max-width: 40vw; }
   body.touch #minimap, .mini-icon { right: auto; left: calc(12px + var(--sal)); }
   body.touch .maplibregl-ctrl-bottom-right { left: calc(132px + var(--sal)); }
   /* Sheet: a column on the right, above sprint and the ride toggle. */

@@ -1910,8 +1910,15 @@ function edgeArrow(el, pointer, label, target, s, text = "") {
   const pad = touch?.padding();
   const left = pad ? pad.left + 34 : 60;
   const right = box.width - (pad ? pad.right + 34 : 60);
-  const top = pad ? pad.top + 34 : 110;
-  const bottom = box.height - (pad ? pad.bottom + 34 : 120);
+  // Tags: the status line (and on a phone the toast row) sits under the top strip.
+  const tagRows = document.body.classList.contains("tags") ? 44 : 0;
+  const top = (pad ? pad.top + 34 : 110) + tagRows;
+  let bottom = box.height - (pad ? pad.bottom + 34 : 120);
+  if (tagRows && matchMedia("(orientation: portrait)").matches) {
+    // The padding is scaled down when the overlays are tall: keep the label above the sheet.
+    const sheet = parseFloat(document.body.style.getPropertyValue("--sheet-top")) || 0;
+    if (sheet > 0) bottom = Math.min(bottom, box.height - sheet - 48);
+  }
   // On screen? Zoomed in and tilted, a far point can lie beyond the horizon, where
   // project() returns nonsense; projecting back and comparing catches that.
   const p = map.project(lngLat(target));
