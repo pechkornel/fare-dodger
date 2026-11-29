@@ -299,6 +299,9 @@ class LiveConfig(_Frozen):
     tag_station_m: float = Field(default=500.0, gt=0)
     #: Wanted distance between any two spots (relaxed when impossible).
     tag_min_gap_m: float = Field(default=600.0, ge=0)
+    #: The spots lie within this distance of a random centre station (widened when too few
+    #: candidates); the Dodgers start about this far from the centre.
+    tag_area_m: float = Field(default=500.0, gt=0)
     #: Stand this close to a spot to tag or scrub it.
     tag_radius_m: float = Field(default=30.0, gt=0)
     #: Real seconds of holding still to tag a spot.
@@ -309,8 +312,8 @@ class LiveConfig(_Frozen):
     tag_scrub_real_s: float = Field(default=3.0, gt=0)
     #: A scrubbed spot shows as "scrubbed" this long (display only, real seconds).
     tag_scrubbed_real_s: float = Field(default=5.0, gt=0)
-    #: Round length in real seconds (1530 timetable seconds at 9x).
-    tag_round_real_s: float = Field(default=170.0, gt=0)
+    #: Round length in real seconds (1350 timetable seconds at 9x).
+    tag_round_real_s: float = Field(default=150.0, gt=0)
     #: Real seconds of plan phase before a Tags round (replaces ``freeze_s``).
     tag_plan_real_s: float = Field(default=8.0, ge=0)
     #: Every hunter starts at least this many RAPTOR minutes from the Dodgers.
@@ -318,9 +321,9 @@ class LiveConfig(_Frozen):
     #: Hunters = Dodgers + this (classic keeps ``hunter_extra``).
     tag_hunter_extra: int = Field(default=0, ge=0)
     #: The hunters learn the Dodgers' positions this often (timetable seconds).
-    tag_ping_every_s: int = Field(default=360, gt=0)
+    tag_ping_every_s: int = Field(default=600, gt=0)
     #: Bot hunters guard a spot from this far away (balance lever).
-    tag_guard_m: float = Field(default=80.0, gt=0)
+    tag_guard_m: float = Field(default=40.0, gt=0)
     #: Round pay (forints) for every member of the winning team.
     tag_win_ft: int = Field(default=1500, ge=0)
     #: Round pay after a first loss in a row, plus ``tag_loss_step_ft`` per further loss

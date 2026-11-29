@@ -81,7 +81,7 @@ def test_tags_block_shape(world: World) -> None:
     assert tags["dried"] == 0
     assert (tags["hold_s"], tags["wet_s"], tags["scrub_s"]) == (3.0, 15.0, 3.0)
     assert tags["radius_m"] == 30.0
-    assert tags["ping_every_s"] == 360
+    assert tags["ping_every_s"] == 600
     assert tags["here"] is None
     assert tags["spots"]
     for s in tags["spots"]:

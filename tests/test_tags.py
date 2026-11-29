@@ -36,9 +36,9 @@ def test_classic_config_is_unchanged() -> None:
 def test_tags_config_properties() -> None:
     cfg = LiveConfig(mode="tags")
     assert cfg.tags_mode
-    assert cfg.end_seconds == cfg.start_seconds + 1530
+    assert cfg.end_seconds == cfg.start_seconds + 1350
     assert cfg.n_hunters == 1 and cfg.extra_hunters == 0
-    assert cfg.ping_s == 360 and cfg.start_freeze_s == 8.0 and cfg.start_gap_min == 4
+    assert cfg.ping_s == 600 and cfg.start_freeze_s == 8.0 and cfg.start_gap_min == 4
 
 
 def test_tag_settings_are_validated() -> None:
@@ -321,7 +321,7 @@ def test_pick_spots_uses_landmarks_near_stations(fresh_world: World) -> None:
 
 def test_pick_spots_respects_the_gap_when_possible(fresh_world: World) -> None:
     fresh_world.landmarks = landmarks_around(fresh_world)
-    cfg = LiveConfig(mode="tags", tag_min_gap_m=1000.0)
+    cfg = LiveConfig(mode="tags", tag_min_gap_m=1000.0, tag_area_m=1e6)
     for seed in range(5):
         spots = pick_spots(fresh_world, cfg, random.Random(f"{seed}:tags"))
         assert len(spots) == 4
@@ -374,6 +374,46 @@ def test_pick_spots_fills_up_when_the_gap_is_too_big(fresh_world: World) -> None
     assert len(spots) == 4 and len({s.name for s in spots}) == 4
 
 
+def centre_spread(spots: list[Spot]) -> float:
+    """Largest distance from the spots' centroid to a spot."""
+    cx = sum(s.pos[0] for s in spots) / len(spots)
+    cy = sum(s.pos[1] for s in spots) / len(spots)
+    return max(distance(s.pos, (cx, cy)) for s in spots)
+
+
+def test_pick_spots_stay_inside_a_compact_area(fresh_world: World) -> None:
+    fresh_world.landmarks = landmarks_around(fresh_world)
+    small = LiveConfig(mode="tags", tag_area_m=900.0, tag_min_gap_m=300.0)
+    whole = LiveConfig(mode="tags", tag_area_m=1e6, tag_min_gap_m=300.0)
+    for seed in range(8):
+        spots = pick_spots(fresh_world, small, random.Random(f"{seed}:tags"))
+        assert len(spots) == 4
+        assert max(distance(a.pos, b.pos) for a in spots for b in spots) <= 2 * 900.0 * 1.25**3
+
+    def spread(cfg: LiveConfig) -> float:
+        return sum(
+            centre_spread(pick_spots(fresh_world, cfg, random.Random(f"{i}:tags")))
+            for i in range(8)
+        )
+
+    assert spread(small) < spread(whole)
+
+
+def test_pick_spots_widens_a_too_small_area(fresh_world: World) -> None:
+    fresh_world.landmarks = landmarks_around(fresh_world)
+    cfg = LiveConfig(mode="tags", tag_area_m=10.0)
+    for seed in range(4):
+        spots = pick_spots(fresh_world, cfg, random.Random(f"{seed}:tags"))
+        assert len(spots) == 4 and len({s.name for s in spots}) == 4
+
+
+def test_pick_spots_area_is_deterministic(fresh_world: World) -> None:
+    cfg = LiveConfig(mode="tags", tag_area_m=900.0)
+    a = pick_spots(fresh_world, cfg, random.Random("5:tags"))
+    b = pick_spots(fresh_world, cfg, random.Random("5:tags"))
+    assert [(s.letter, s.name) for s in a] == [(s.letter, s.name) for s in b]
+
+
 # --- starts ----------------------------------------------------------------------------------
 
 
@@ -397,6 +437,23 @@ def test_tag_starts_hunters_are_far_in_travel_time(fresh_world: World) -> None:
     assert len(hunters) == 2
     if far:
         assert not set(hunters) & near
+
+
+def test_tag_starts_dodgers_start_at_the_edge_of_the_area(fresh_world: World) -> None:
+    cfg = LiveConfig(mode="tags", tag_area_m=700.0, tag_min_gap_m=300.0)
+    spots = pick_spots(fresh_world, cfg, random.Random("1:tags"))
+    cx = sum(s.pos[0] for s in spots) / len(spots)
+    cy = sum(s.pos[1] for s in spots) / len(spots)
+    ring = [
+        n
+        for n in fresh_world.boarding_nodes
+        if cfg.tag_area_m <= distance(fresh_world.node_xy[n], (cx, cy)) <= 1.5 * cfg.tag_area_m
+        and all(distance(fresh_world.node_xy[n], s.pos) >= DODGER_SPOT_GAP_M for s in spots)
+    ]
+    for seed in range(5):
+        runners, _ = tag_starts(fresh_world, cfg, spots, random.Random(f"{seed}:s"), 1, 2)
+        if ring:
+            assert runners[0] in ring
 
 
 def test_tag_starts_is_deterministic(fresh_world: World) -> None:

@@ -26,6 +26,8 @@ DODGER_SPOT_GAP_M = 300.0
 #: The Dodgers start at one of the outermost stations: this share of the boarding stations
 #: (at least three), ranked by distance from the middle of the spots.
 EDGE_SHARE = 0.25
+#: The Dodgers start at most this many times ``tag_area_m`` from the centre.
+AREA_EDGE_MAX = 1.5
 
 _LETTERS = "ABCDEF"
 
@@ -231,22 +233,25 @@ def _candidates(world: World, cfg: LiveConfig) -> list[_Candidate]:
     return sorted(out, key=lambda c: (c.name, c.pos[0], c.pos[1]))
 
 
-def pick_spots(world: World, cfg: LiveConfig, rng: random.Random) -> list[Spot]:
-    """Choose ``tag_spots`` spots, random but spread out, lettered clockwise from north.
+#: The area is widened by this factor per step when it holds too few candidates.
+AREA_WIDEN = 1.25
+#: The centre station keeps this share of ``tag_area_m`` from the edge of the network.
+CENTRE_MARGIN = 0.5
 
-    Landmarks near a boarding station are preferred; when there are too few, stations fill
-    in. Fewer spots come back only when the district has fewer candidates than that.
-    """
-    pool = _candidates(world, cfg)
+
+def _spread(pool: list[_Candidate], n: int, gap: float, rng: random.Random) -> list[_Candidate]:
+    """Up to ``n`` of ``pool`` (shuffled), at least ``gap`` apart where possible, then the
+    ones farthest from the rest."""
+    pool = list(pool)
     rng.shuffle(pool)
     chosen: list[_Candidate] = []
     for c in pool:
-        if len(chosen) == cfg.tag_spots:
+        if len(chosen) == n:
             break
-        if all(distance(c.pos, o.pos) >= cfg.tag_min_gap_m for o in chosen):
+        if all(distance(c.pos, o.pos) >= gap for o in chosen):
             chosen.append(c)
     rest = [c for c in pool if c not in chosen]
-    while len(chosen) < cfg.tag_spots and rest:
+    while len(chosen) < n and rest:
         best = min(
             rest,
             key=lambda c: (
@@ -257,6 +262,65 @@ def pick_spots(world: World, cfg: LiveConfig, rng: random.Random) -> list[Spot]:
         )
         chosen.append(best)
         rest.remove(best)
+    return chosen
+
+
+def _fits(pool: list[_Candidate], n: int, gap: float) -> bool:
+    """Can ``n`` of ``pool`` be picked at least ``gap`` apart?"""
+    chosen: list[_Candidate] = []
+    for c in sorted(pool, key=lambda c: (c.name, c.pos)):
+        if all(distance(c.pos, o.pos) >= gap for o in chosen):
+            chosen.append(c)
+            if len(chosen) == n:
+                return True
+    return False
+
+
+def _area_centre(world: World, cfg: LiveConfig, rng: random.Random) -> Point | None:
+    """A boarding station away from the network's edge (any station if none is)."""
+    nodes = world.boarding_nodes
+    if not nodes:
+        return None
+    xs = [world.node_xy[n][0] for n in nodes]
+    ys = [world.node_xy[n][1] for n in nodes]
+    margin = CENTRE_MARGIN * cfg.tag_area_m
+
+    def inside(n: int) -> bool:
+        x, y = world.node_xy[n]
+        return (
+            x - min(xs) >= margin
+            and max(xs) - x >= margin
+            and y - min(ys) >= margin
+            and max(ys) - y >= margin
+        )
+
+    pool = [n for n in nodes if inside(n)] or list(nodes)
+    return world.node_xy[rng.choice(sorted(pool))]
+
+
+def pick_spots(world: World, cfg: LiveConfig, rng: random.Random) -> list[Spot]:
+    """Choose ``tag_spots`` spots, random but spread out, lettered clockwise from north.
+
+    A centre station is drawn first and the spots come from the candidates within
+    ``tag_area_m`` of it (the area widens step by step when it holds too few). Landmarks near
+    a boarding station are preferred; when there are too few, stations fill in. Fewer spots
+    come back only when the district has fewer candidates than that.
+    """
+    pool = _candidates(world, cfg)
+    centre = _area_centre(world, cfg, rng)
+    gap = min(cfg.tag_min_gap_m, cfg.tag_area_m / 2)
+    inside = pool
+    if centre is not None:
+        radius = cfg.tag_area_m
+        reach = max((distance(c.pos, centre) for c in pool), default=0.0)
+        while radius < reach:
+            inside = [c for c in pool if distance(c.pos, centre) <= radius]
+            if _fits(inside, cfg.tag_spots, gap):
+                break
+            radius *= AREA_WIDEN
+        else:
+            inside = pool
+    chosen = _spread(inside, cfg.tag_spots, gap, rng)
     if not chosen:
         return []
     cx, cy = _centroid([c.pos for c in chosen])
@@ -294,14 +358,27 @@ def tag_starts(
     def from_centre(n: int) -> float:
         return distance(world.node_xy[n], centre)
 
-    outer = sorted(nodes, key=lambda n: (-from_centre(n), n))
-    outer = outer[: min(len(outer), max(3, math.ceil(len(outer) * EDGE_SHARE)))]
-    clear = [
-        n
-        for n in outer
-        if all(distance(world.node_xy[n], s.pos) >= DODGER_SPOT_GAP_M for s in spots)
-    ]
-    dodger_node = rng.choice(clear or outer)
+    def clear_of_spots(n: int) -> bool:
+        return all(distance(world.node_xy[n], s.pos) >= DODGER_SPOT_GAP_M for s in spots)
+
+    # The edge of the area: about ``tag_area_m`` to 1.5 times it from the centre, then a
+    # wider band, then (tiny networks) the outermost stations.
+    outer: list[int] = []
+    clear: list[int] = []
+    for lo in (1.0, 0.75, 0.5, 0.25):
+        band = [
+            n
+            for n in nodes
+            if lo * cfg.tag_area_m <= from_centre(n) <= AREA_EDGE_MAX * cfg.tag_area_m * (2 - lo)
+        ]
+        clear = [n for n in band if clear_of_spots(n)]
+        if clear:
+            break
+    if not clear:
+        outer = sorted(nodes, key=lambda n: (-from_centre(n), n))
+        outer = outer[: min(len(outer), max(3, math.ceil(len(outer) * EDGE_SHARE)))]
+        clear = [n for n in outer if clear_of_spots(n)]
+    dodger_node = rng.choice(sorted(clear or outer))
 
     near = set(
         reachable(world.tt, [dodger_node], cfg.start_seconds, cfg.start_gap_min * 60).reached()

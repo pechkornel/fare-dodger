@@ -93,8 +93,10 @@ def test_feint_heads_for_decoy_then_tags_another(
     assert bot.decoy is not None and bot.goal is not None and bot.decoy != bot.goal
     decoy, goal = game.tags.spot(bot.decoy), game.tags.spot(bot.goal)
     assert bot.steps[-1].point == decoy.pos
-    run(game, until=game.t + 1200)
-    # The decoy was given up for the real goal, which the bot went on to tag.
+    end = game.t + 1200
+    while game.status is Status.RUNNING and game.t < end and goal.tagger != bot.key:
+        game.step(1.0)
+    # The decoy was given up for the real goal, which the bot went on to tag first.
     assert decoy_of(bot) is None
     assert goal.tagger == bot.key
     assert decoy.tagger is None
