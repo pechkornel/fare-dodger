@@ -31,6 +31,7 @@ from typing import Any
 from fare_dodger.config import LiveConfig
 from fare_dodger.live.bots import AgentState, BountyHunters, Ping
 from fare_dodger.live.dodger_bot import BotDodger
+from fare_dodger.live.recap import Recap
 from fare_dodger.live.route_hint import RouteHint, RouteHints, Target
 from fare_dodger.live.streets import RouteFollower
 from fare_dodger.live.tag_bots import TagHunters
@@ -300,6 +301,9 @@ class LiveGame:
         self.route_hints: RouteHints | None = None
         #: The ``[lat, lon]`` legs of each player's current hint, built once per hint.
         self._route_legs: dict[str, tuple[RouteHint, list[dict[str, Any]]]] = {}
+        #: Tags: positions and events for the round-end recap (``None`` in classic).
+        self.recap: Recap | None = Recap(cfg) if cfg.tags_mode else None
+        self._recap_sent = False
         if cfg.tags_mode:
             # Own random streams, so the classic dice (and the bots) never change.
             spots = pick_spots(world, cfg, random.Random(f"{seed}:tags"))
@@ -830,6 +834,7 @@ class LiveGame:
         if self.t >= self.next_ping:
             self._ping()
         self._deliver()
+        self._sample_recap()
         if self._step_tags(h):
             return
         self._check_catch()
@@ -837,9 +842,37 @@ class LiveGame:
             self.status = Status.TIME_UP if self.tags is not None else Status.ESCAPED
             for pid in self.humans:
                 self._emit("end", self.summary(pid), [pid])
+            self._send_recap()
             self.caught_by = self.summary(self.default_player) if self.default_player else None
 
     # --- tags ------------------------------------------------------------------------------
+
+    def _sample_recap(self) -> None:
+        """Record every person's position for the recap (Tags only; it limits its own rate)."""
+        recap = self.recap
+        if recap is None:
+            return
+        people: list[tuple[str, str, str, Point]] = [
+            (f"r{r.index}", "dodger", r.name, r.traveller.pos) for r in self.runners
+        ]
+        for pid, human in self.humans.items():
+            if human.role is Role.HUNTER:
+                people.append((f"p:{pid}", "hunter", human.name, human.traveller.pos))
+        for k, agent in enumerate(self.hunters.agents):
+            people.append((f"b{k}", "hunter", f"Hunter bot {k + 1}", agent.pos))
+        recap.sample(self.t, people)
+
+    def _send_recap(self) -> None:
+        """Give every human the recap, once, now that the round is over (it shows where
+        everyone was, so it is never sent earlier)."""
+        recap, board = self.recap, self.tags
+        if recap is None or board is None or self._recap_sent:
+            return
+        self._recap_sent = True
+        spots = [{"letter": s.letter, "pos": s.pos, "state": s.state.value} for s in board.spots]
+        view = recap.view(self._latlon, spots)
+        for human in self.humans.values():
+            human.push(Event("recap", "", {"recap": view}))
 
     def _holding(self, who: Traveller, keys: Keys | None) -> bool:
         """Whether ``who`` counts as holding this substep: on foot, the key held and standing
@@ -884,6 +917,7 @@ class LiveGame:
         self.status = Status.TAGGED
         for pid in self.humans:
             self._emit("end", self.summary(pid), [pid])
+        self._send_recap()
         self.caught_by = self.summary(self.default_player) if self.default_player else None
         return True
 
@@ -928,6 +962,8 @@ class LiveGame:
                 continue
             text = dodger_text if dodger_side else hunter_text
             human.push(Event(ev.kind, text, dict(data)))
+        if self.recap is not None and ev.kind in ("tag_done", "tag_scrubbed", "tag_dried"):
+            self.recap.note(self.t, ev.kind, ev.letter, ev.pos, ev.name)
         if isinstance(self.hunters, TagHunters):
             self.hunters.on_tag_event(ev)
 
@@ -1202,6 +1238,8 @@ class LiveGame:
         runner.caught, runner.catcher, runner.route = True, catcher, route
         runner.traveller.waiting_for = None
         runner.package = None
+        if self.recap is not None:
+            self.recap.note(self.t, "caught", None, runner.traveller.pos, runner.name)
         for pid, human in self.humans.items():
             if pid == runner.player:
                 self._emit("end", self._runner_line(runner), [pid])
@@ -1216,6 +1254,7 @@ class LiveGame:
                 if self.default_player
                 else "Every Dodger was caught."
             )
+            self._send_recap()
 
     def _runner_line(self, runner: Runner) -> str:
         """How a caught Dodger hears about it."""
