@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { STATES, holdChanged, holdHint, spotStyle, statusText } from
+import { STATES, bankText, holdChanged, holdHint, normalizeMode, planText, spotStyle,
+  statusText } from
   "../../src/fare_dodger/live/static/tags-core.js";
 
 function spot(letter, state, extra = {}) {
@@ -97,4 +98,22 @@ test("holdChanged releases when the spot changes, not while it stays", () => {
   assert.equal(holdChanged(a, b, true), true);
   assert.equal(holdChanged(null, null, true), false);
   assert.equal(holdChanged(null, a, true), false);
+});
+
+test("normalizeMode defaults to tags", () => {
+  assert.equal(normalizeMode("classic"), "classic");
+  assert.equal(normalizeMode("tags"), "tags");
+  assert.equal(normalizeMode(null), "tags");
+  assert.equal(normalizeMode("junk"), "tags");
+});
+
+test("bankText", () => {
+  assert.equal(bankText(null), "");
+  assert.equal(bankText({ bank: 1200, earned: null }), "Bank 1200 Ft");
+  assert.equal(bankText({ bank: 1200, earned: 300 }), "Bank 1200 Ft (+300 this round)");
+  assert.equal(bankText({ bank: 0, earned: 0 }), "Bank 0 Ft (+0 this round)");
+});
+
+test("planText", () => {
+  assert.equal(planText(2, "Dodger", "Buda"), "Plan · round 2 · you are the Dodger · Buda");
 });

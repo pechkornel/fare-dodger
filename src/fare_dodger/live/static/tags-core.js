@@ -48,3 +48,21 @@ export function holdChanged(prevHere, here, holding) {
   if (!holding || !prevHere) return false;
   return !here || here.spot !== prevHere.spot;
 }
+
+// Pure: the mode the menu row remembers. Anything but "classic" means Tags (the default).
+export function normalizeMode(value) {
+  return value === "classic" ? "classic" : "tags";
+}
+
+// Pure: the bank line for the result screen, or "" outside Tags. `money` is Match view "money".
+export function bankText(money) {
+  if (!money) return "";
+  const earned = money.earned == null ? ""
+    : ` (${money.earned >= 0 ? "+" : ""}${money.earned} this round)`;
+  return `Bank ${money.bank} Ft${earned}`;
+}
+
+// Pure: the small top banner during the Tags plan phase.
+export function planText(round, role, district) {
+  return `Plan · round ${round} · you are the ${role} · ${district}`;
+}

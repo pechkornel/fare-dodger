@@ -3,6 +3,8 @@
 import { toonStyle } from "./toon-style.js";
 import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
+import { bankText, holdChanged, holdHint, normalizeMode, planText, spotStyle, statusText }
+  from "./tags-core.js";
 
 const KEYMAP = {
   KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
@@ -172,7 +174,8 @@ function showLobby(lobby) {
   $("menu").hidden = true;
   $("lobby").hidden = false;
   $("lobby-code").textContent = lobby.code;
-  $("lobby-size").textContent = `${lobby.size}v${lobby.size} · best of ${lobby.rounds}`;
+  $("lobby-size").textContent = `${lobby.size}v${lobby.size} · best of ${lobby.rounds}` +
+    (lobby.mode ? ` · ${lobby.mode === "tags" ? "Tags" : "Classic"}` : "");
   lobby.teams.forEach((team, t) => {
     const rows = team.players.map((name) => `<div>👤 ${esc(name)}</div>`)
       .concat(Array.from({ length: team.bots }, () => '<div class="bot">🤖 bot</div>'));
@@ -220,6 +223,7 @@ function goToMenu() {
   dropConnection();
   clearSession();
   for (const k of Object.keys(keys)) keys[k] = false;
+  holding = false;
   $("lobby").hidden = true;
   $("replaced").hidden = true;
   showMenu();
@@ -540,6 +544,7 @@ function clearDynamic() {
   for (const m of parcels.markers) m.remove();
   parcels.markers = [];
   if (parcels.goal) { parcels.goal.remove(); parcels.goal = null; }
+  clearTags();
 }
 
 // --- connection: connect, resume after a drop, watchdog -------------------------------------
@@ -642,6 +647,7 @@ function openSocket(hello) {
       if (typeof msg.grace_s === "number") giveUpMs = msg.grace_s * 1000 + GIVE_UP_MARGIN_MS;
       if (reconnect.on) {
         stopReconnect();
+        holding = false; // the server released the hold with the old socket
         sendKeys(); // the server cleared our keys while we were away: say what is held now
       }
     } else if (msg.type === "error" || msg.type === "closed") {
@@ -845,7 +851,8 @@ function render(s) {
       play("caught");
     } else if (e.kind === "end" && s.player.state === "caught") {
       burst("bad", "CAUGHT! 🚨", 2600);
-    } else if (e.kind === "end" && s.role === "dodger" && s.status === "escaped") {
+    } else if (e.kind === "end" && s.role === "dodger" &&
+        (s.status === "escaped" || s.status === "tagged")) {
       play("escape");
     } else if (e.kind === "board") play("board");
     else if (e.kind === "alight") play("alight");
@@ -876,6 +883,7 @@ function render(s) {
   drawMinimap(s);
   renderPingArrow(s);
   renderParcels(s);
+  renderTags(s);
   renderJail(s.jail);
   cam.target = s.player.pos;
   if (match.round_over && shownRound !== match.round) showResult(s, match);
@@ -967,6 +975,74 @@ function clearFlatMarkers() {
   for (const m of markers.dodgers || []) m.remove();
   markers.dodgers = [];
   if (markers.player) { markers.player.remove(); markers.player = null; }
+}
+
+// --- Tags: spot markers, status line, hint and the hold key (Q) ----------------------------
+
+const tagMarkers = new Map();   // letter -> maplibre marker
+let tagsMode = false;           // the round being shown is Tags (Q is only active then)
+let holding = false;            // Q is down
+let prevHere = null;            // tags.here of the previous snapshot
+
+function clearTags() {
+  for (const m of tagMarkers.values()) m.remove();
+  tagMarkers.clear();
+}
+
+// Q down or up. Only sent when it changes (key repeat is ignored).
+function setHold(on) {
+  if (on === holding) return;
+  if (on && !tagsMode) return;
+  holding = on;
+  send({ type: "hold", on });
+}
+
+function renderTags(s) {
+  tagsMode = s.mode === "tags" && !!s.tags;
+  const tags = tagsMode ? s.tags : null;
+  $("help-tag").hidden = !tagsMode;
+  $("tag-line").hidden = !tags;
+  if (!tags) {
+    clearTags();
+    $("tag-hint").hidden = true;
+    if (holding) holding = false;
+    prevHere = null;
+    return;
+  }
+  // The spot went away under a held key: let go (the server stopped it as well).
+  if (holdChanged(prevHere, tags.here, holding)) setHold(false);
+  prevHere = tags.here;
+  $("tag-line").textContent = statusText(tags);
+  const hint = s.status === "running" ? holdHint(tags, s.role, false) : null;
+  $("tag-hint").hidden = !hint;
+  if (hint) $("tag-hint").textContent = hint;
+  const seen = new Set();
+  for (const spot of tags.spots) {
+    seen.add(spot.letter);
+    const st = spotStyle(spot);
+    let m = tagMarkers.get(spot.letter);
+    if (!m) {
+      const el = document.createElement("div");
+      el.className = "tag-spot";
+      m = new maplibregl.Marker({ element: el }).setLngLat(lngLat(spot.pos)).addTo(map);
+      tagMarkers.set(spot.letter, m);
+    }
+    const el = m.getElement();
+    const key = `${spot.state}|${st.icon}`;
+    if (el.dataset.key !== key) {
+      el.dataset.key = key;
+      el.style.background = st.fill;
+      el.style.borderColor = st.ring;
+      el.style.color = spot.state === "dry" ? "#fff" : INK;
+      el.classList.toggle("pulse", st.pulse);
+      el.innerHTML = `<b>${esc(spot.letter)}</b><i>${esc(st.icon)}</i>`;
+    }
+    el.title = `${spot.letter}: ${spot.name} (near ${spot.near})`;
+    showIfOnScreen(m, spot.pos);
+  }
+  for (const [letter, m] of tagMarkers) {
+    if (!seen.has(letter)) { m.remove(); tagMarkers.delete(letter); }
+  }
 }
 
 // Sight circles of the Bounty Hunters on foot and the last radar pings, drawn on the ground.
@@ -1136,6 +1212,7 @@ function renderHud(s) {
     ticket: s.stop && s.wallet && s.status === "running" ? world.ticket_price_ft : null,
     coffee: coffee.cafe && coffee.brewing_s == null && s.status === "running"
       ? world.coffee_price_ft : null,
+    tag: s.tags?.here ?? null,  // the hold button (touch.js, task 12)
   });
   shownDepartures = s.stop ? s.stop.departures : [];
   if (!s.stop) { $("stop").innerHTML = cafe; return; }
@@ -1343,6 +1420,8 @@ function showResult(s, m) {
     ? `${s.clock} · ${s.stats.rides} rides · ${s.stats.tickets_bought} tickets · ` +
       `${s.stats.fines} fines · walked ${s.stats.walked_m} m`
     : `${s.clock} · ${s.stats.rides} rides · walked ${s.stats.walked_m} m`;
+  const bank = bankText(m.money);
+  if (bank) $("result-stats").textContent += ` · ${bank}`;
   $("history").innerHTML = m.history
     .map((r) => `<span class="dot ${r.won ? "won" : r.you === r.them ? "" : "lost"}" ` +
       `title="${ROLE_LABEL[r.role]} · ${r.you}:${r.them}">` +
@@ -1395,6 +1474,7 @@ window.addEventListener("keydown", (ev) => {
   }
   else if (ev.code === "KeyT") send({ type: "ticket" });
   else if (ev.code === "KeyC") send({ type: "coffee" });
+  else if (ev.code === "KeyQ" && tagsMode) setHold(true);
   else if (ev.code === "KeyF") setFollow(true);
   else if (ev.code === "KeyN" && map) { map.setBearing(0); sendKeys(); }
   else if (ev.code === "Equal" || ev.code === "NumpadAdd") zoomBy(1);
@@ -1407,11 +1487,13 @@ window.addEventListener("pointerdown", unlock);
 window.addEventListener("keyup", (ev) => {
   const dir = KEYMAP[ev.code];
   if (dir && keys[dir]) { keys[dir] = false; sendKeys(); }
+  if (ev.code === "KeyQ") setHold(false);
 });
 
 window.addEventListener("blur", () => {
   for (const k of Object.keys(keys)) keys[k] = false;
   sendKeys();
+  setHold(false);
 });
 
 // The stop panel is redrawn every snapshot, so a click (down and up on one element) can miss.
@@ -1450,6 +1532,21 @@ for (const button of document.querySelectorAll("#match-length [data-rounds]")) {
   button.addEventListener("click", () => pickRounds(Number(button.dataset.rounds)));
 }
 pickRounds(rounds);
+// Mode (Tags or Classic): remembered, sent as `mode` in create and solo.
+const MODE_KEY = "fare-dodger-mode";
+let gameMode = "tags";
+try { gameMode = normalizeMode(localStorage.getItem(MODE_KEY)); } catch { /* */ }
+function pickMode(m) {
+  gameMode = normalizeMode(m);
+  for (const b of document.querySelectorAll("#mode-row [data-mode]")) {
+    b.classList.toggle("chosen", b.dataset.mode === gameMode);
+  }
+  try { localStorage.setItem(MODE_KEY, gameMode); } catch { /* */ }
+}
+for (const button of document.querySelectorAll("#mode-row [data-mode]")) {
+  button.addEventListener("click", () => pickMode(button.dataset.mode));
+}
+pickMode(gameMode);
 // Detail (low or high): remembered; switching reloads the page, as the map is made once.
 for (const b of document.querySelectorAll("#detail [data-detail]")) {
   b.classList.toggle("chosen", b.dataset.detail === detail);
@@ -1485,10 +1582,11 @@ if (new URLSearchParams(location.search).get("fps") === "1") {
   requestAnimationFrame(tick);
 }
 $("play-solo").addEventListener("click", () =>
-  openGame({ type: "solo", rounds, name: playerName() }));
+  openGame({ type: "solo", rounds, mode: gameMode, name: playerName() }));
 for (const button of document.querySelectorAll("#menu [data-size]")) {
   button.addEventListener("click", () =>
-    openGame({ type: "create", size: Number(button.dataset.size), rounds, name: playerName() }));
+    openGame({ type: "create", size: Number(button.dataset.size), rounds, mode: gameMode,
+      name: playerName() }));
 }
 $("join").addEventListener("click", () => {
   const code = $("join-code").value.trim().toUpperCase();
@@ -1544,8 +1642,11 @@ function renderCountdown(s, m) {
     void el.offsetWidth; // restart the pop
     el.style.animation = "";
   }
-  $("countdown-what").textContent =
-    `Round ${m.round} · you are the ${ROLE_LABEL[m.role]} · ${world.name}`;
+  // Tags: a small top banner (the map stays visible to plan on); classic: the full overlay.
+  $("countdown").classList.toggle("plan", s.mode === "tags");
+  $("countdown-what").textContent = s.mode === "tags"
+    ? planText(m.round, ROLE_LABEL[m.role], world.name)
+    : `Round ${m.round} · you are the ${ROLE_LABEL[m.role]} · ${world.name}`;
 }
 
 // --- get on / get off switch (blue: riding or getting on, red: getting off) ----------------
@@ -1688,6 +1789,7 @@ function drawMinimap(s) {
   const c = mini.ctx;
   c.drawImage(mini.base, 0, 0);
   if (s.jail) miniDot(c, s.jail.pos, s.jail.busy ? "#e03131" : "#1971c2", 4.5, "#fff");
+  miniTags(c, s);
   if (s.role === "hunter") {
     for (const ping of s.pings || []) {
       // Where each Dodger was last reported: a circle that fades and grows with its age.
@@ -1717,6 +1819,28 @@ function drawMinimap(s) {
     // The Dodgers' map shows their own team, never the Bounty Hunters.
     for (const d of s.dodgers) miniDot(c, d.pos, d.caught ? "#adb5bd" : "#8ce99a", 4);
     miniDot(c, s.player.pos, "#40c057", 5.5, "#fff");
+  }
+}
+
+// Tags spots as lettered dots (both roles), in the colour of their state.
+function miniTags(c, s) {
+  if (s.mode !== "tags" || !s.tags) return;
+  for (const spot of s.tags.spots) {
+    const st = spotStyle(spot);
+    const [x, y] = mini.project(spot.pos);
+    const r = 8 * mini.dpr;
+    c.beginPath();
+    c.arc(x, y, r, 0, 2 * Math.PI);
+    c.fillStyle = st.fill;
+    c.fill();
+    c.lineWidth = 2.5 * mini.dpr;
+    c.strokeStyle = st.ring;
+    c.stroke();
+    c.font = `700 ${11 * mini.dpr}px Fredoka, sans-serif`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillStyle = spot.state === "dry" ? "#fff" : INK;
+    c.fillText(spot.letter, x, y + 0.5 * mini.dpr);
   }
 }
 
