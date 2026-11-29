@@ -1,0 +1,64 @@
+"""Regression tests for the review fixes on the Tags branch."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from fare_dodger.config import LiveConfig, NetworkConfig
+from fare_dodger.live.game import LiveGame, Seat
+from fare_dodger.live.world import World
+from fare_dodger.network.timetable import Timetable
+
+CFG = LiveConfig(mode="tags", inspected_share=0.0)
+FAR = (40000.0, 40000.0)
+
+
+@pytest.fixture(scope="module")
+def world(timetable: Timetable, fixture_network_config: NetworkConfig) -> World:
+    return World(timetable, fixture_network_config.area)
+
+
+def real(seconds: float) -> float:
+    return CFG.time_scale * seconds
+
+
+def game_with(world: World, dodgers: list[str], hunters: list[str]) -> LiveGame:
+    game = LiveGame(
+        world,
+        CFG,
+        seed=1,
+        runners=[Seat(p, p.upper()) for p in dodgers],
+        hunters=[Seat(p, p.upper()) for p in hunters],
+    )
+    game.hunters.agents = []
+    for pid in hunters + dodgers:
+        game.humans[pid].traveller.pos = FAR
+    return game
+
+
+def spot_a(game: LiveGame) -> Any:
+    assert game.tags is not None
+    return game.tags.spot("A")
+
+
+def hold_at_a(game: LiveGame, pid: str, seconds: float) -> None:
+    game.humans[pid].traveller.pos = spot_a(game).pos
+    game.set_hold(True, pid)
+    game.step(real(seconds))
+
+
+def leave(game: LiveGame, pid: str) -> None:
+    game.humans[pid].traveller.pos = FAR
+    game.set_hold(False, pid)
+
+
+# 1. ping interval per round --------------------------------------------------------------
+
+
+def test_snapshot_carries_the_ping_interval_of_its_own_mode(world: World) -> None:
+    tags = LiveGame(world, CFG, seed=1)
+    classic = LiveGame(world, LiveConfig(inspected_share=0.0), seed=1)
+    assert tags.snapshot()["ping_every_s"] == 600
+    assert classic.snapshot()["ping_every_s"] == 120

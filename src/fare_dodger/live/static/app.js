@@ -3,8 +3,8 @@
 import { toonStyle } from "./toon-style.js";
 import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
-import { bankText, holdChanged, holdHint, normalizeMode, planText, spotStyle, statusText }
-  from "./tags-core.js";
+import { bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText, spotStyle,
+  statusText } from "./tags-core.js";
 
 const KEYMAP = {
   KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
@@ -1057,7 +1057,7 @@ function renderGround(s, toy) {
   // A Dodger sees the Bounty Hunters (and so their circles) only zoomed in close.
   const sight = toy ? [] : s.hunters.filter((h) => !h.riding && s.role === "hunter");
   const pings = (s.pings || []).map((ping) => ({ pos: ping.pos,
-    fade: Math.round(Math.max(0.15, 1 - ping.age_s / world.ping_every_s) * 20) / 20 }));
+    fade: Math.round(Math.max(0.15, 1 - ping.age_s / pingEvery(s, world)) * 20) / 20 }));
   const key = JSON.stringify([sight.map((h) => h.pos), pings]);
   const now = performance.now();
   if (key === groundKey || (sight.length && now - groundAt < 1000 / GROUND_HZ)) return;
@@ -1129,7 +1129,7 @@ function renderHud(s) {
   // (The word sits in a span so the phone's HUD strip can show the emoji alone.)
   $("radar-label").innerHTML = hunter
     ? '📡<span class="rl"> next report</span>' : '🤠<span class="rl"> radar</span>';
-  const frac = 1 - s.next_ping_s / world.ping_every_s;
+  const frac = 1 - s.next_ping_s / pingEvery(s, world);
   $("ping-bar").style.width = `${Math.min(100, Math.max(0, frac * 100))}%`;
   $("ping-in").textContent = mmss(s.next_ping_s / world.time_scale);
   if (hunter) {
@@ -1795,7 +1795,7 @@ function drawMinimap(s) {
     for (const ping of s.pings || []) {
       // Where each Dodger was last reported: a circle that fades and grows with its age.
       const [x, y] = mini.project(ping.pos);
-      const fresh = Math.max(0, 1 - ping.age_s / world.ping_every_s);
+      const fresh = Math.max(0, 1 - ping.age_s / pingEvery(s, world));
       const r = Math.max(6 * mini.dpr, (60 + ping.age_s * 1.4) * mini.perMetre);
       c.beginPath();
       c.arc(x, y, r, 0, 2 * Math.PI);

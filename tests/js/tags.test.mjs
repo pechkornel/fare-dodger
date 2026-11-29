@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { STATES, bankText, holdChanged, holdHint, normalizeMode, planText, spotStyle,
-  statusText } from
+import { STATES, bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText,
+  spotStyle, statusText } from
   "../../src/fare_dodger/live/static/tags-core.js";
 
 function spot(letter, state, extra = {}) {
@@ -116,4 +116,11 @@ test("bankText", () => {
 
 test("planText", () => {
   assert.equal(planText(2, "Dodger", "Buda"), "Plan · round 2 · you are the Dodger · Buda");
+});
+
+test("pingEvery prefers the round's own interval over the world view", () => {
+  assert.equal(pingEvery({ ping_every_s: 600 }, { ping_every_s: 120 }), 600);
+  assert.equal(pingEvery({ ping_every_s: 120 }, { ping_every_s: 600 }), 120);
+  assert.equal(pingEvery({}, { ping_every_s: 120 }), 120);
+  assert.equal(pingEvery({ ping_every_s: 0 }, { ping_every_s: 120 }), 120);
 });

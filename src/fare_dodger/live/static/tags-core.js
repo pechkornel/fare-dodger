@@ -49,6 +49,13 @@ export function holdChanged(prevHere, here, holding) {
   return !here || here.spot !== prevHere.spot;
 }
 
+// Pure: the seconds between ping reports. The round's own value (the snapshot) wins over the
+// shared world view, which is cached per district and so cannot know the room's mode.
+export function pingEvery(snap, worldView) {
+  const own = snap?.ping_every_s;
+  return typeof own === "number" && own > 0 ? own : worldView.ping_every_s;
+}
+
 // Pure: the mode the menu row remembers. Anything but "classic" means Tags (the default).
 export function normalizeMode(value) {
   return value === "classic" ? "classic" : "tags";

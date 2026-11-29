@@ -1405,6 +1405,7 @@ class LiveGame:
         return {
             "mode": self.cfg.mode,
             "tags": self._tags_view(pid),
+            "ping_every_s": self.cfg.ping_s,
             "t": round(t, 1),
             "clock": format_hms(int(t)),
             "remaining_s": round(self.cfg.end_seconds - t),
