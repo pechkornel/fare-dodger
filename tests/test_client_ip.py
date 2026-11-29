@@ -74,6 +74,35 @@ def test_empty_resume_settings_fall_back_to_the_defaults(monkeypatch: pytest.Mon
     assert Limits.from_env().resume_s == 15.0
 
 
+NUMBERS = {
+    "FARE_DODGER_MAX_MATCHES": ("max_matches", 20),
+    "FARE_DODGER_MAX_MATCHES_PER_IP": ("max_per_ip", 2),
+    "FARE_DODGER_IDLE_S": ("idle_s", 120.0),
+    "FARE_DODGER_RESUME_S": ("resume_s", 60.0),
+    "FARE_DODGER_RESUME_SOLO_S": ("resume_solo_s", 120.0),
+}
+
+
+@pytest.mark.parametrize("name", sorted(NUMBERS))
+def test_every_empty_number_setting_falls_back_to_its_default(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv(name, "")
+    field, default = NUMBERS[name]
+    assert getattr(Limits.from_env(), field) == default
+
+
+@pytest.mark.parametrize("name", sorted(NUMBERS))
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf", "0", "-5", "lots"])
+def test_a_number_setting_must_be_finite_and_positive(
+    monkeypatch: pytest.MonkeyPatch, name: str, bad: str
+) -> None:
+    # With inf or nan an away seat would never be dropped: refuse at startup instead.
+    monkeypatch.setenv(name, bad)
+    with pytest.raises(ValueError, match=name):
+        Limits.from_env()
+
+
 @pytest.fixture(scope="module")
 def world(timetable: Timetable, fixture_network_config: NetworkConfig) -> World:
     return World(timetable, fixture_network_config.area)

@@ -164,15 +164,30 @@ class Limits:
     def from_env(cls) -> Limits:
         env = os.environ
         return cls(
-            max_matches=int(env.get("FARE_DODGER_MAX_MATCHES", cls.max_matches)),
-            max_per_ip=int(env.get("FARE_DODGER_MAX_MATCHES_PER_IP", cls.max_per_ip)),
-            idle_s=float(env.get("FARE_DODGER_IDLE_S", cls.idle_s)),
-            resume_s=float(env.get("FARE_DODGER_RESUME_S", "").strip() or cls.resume_s),
-            resume_solo_s=float(
-                env.get("FARE_DODGER_RESUME_SOLO_S", "").strip() or cls.resume_solo_s
-            ),
+            max_matches=int(env_number("FARE_DODGER_MAX_MATCHES", cls.max_matches)),
+            max_per_ip=int(env_number("FARE_DODGER_MAX_MATCHES_PER_IP", cls.max_per_ip)),
+            idle_s=env_number("FARE_DODGER_IDLE_S", cls.idle_s),
+            resume_s=env_number("FARE_DODGER_RESUME_S", cls.resume_s),
+            resume_solo_s=env_number("FARE_DODGER_RESUME_SOLO_S", cls.resume_solo_s),
             trusted_proxies=trusted_from_env(env.get("FARE_DODGER_TRUSTED_PROXIES", "")),
         )
+
+
+def env_number(name: str, default: float) -> float:
+    """A positive, finite number from the environment. Unset or empty means ``default``
+    (compose passes an unset variable as empty). Anything else fails at startup: with ``inf``
+    or ``nan`` an away seat would never be dropped."""
+    text = os.environ.get(name, "").strip()
+    if not text:
+        return float(default)
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value <= 0:
+        msg = f"{name} must be a positive number, not {text!r}"
+        raise ValueError(msg)
+    return value
 
 
 RESUME_REFUSED = "That game has ended or your place was given to a bot."
