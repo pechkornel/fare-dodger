@@ -436,10 +436,10 @@ def create_app(
         return True
 
     def new_room(size: int, member: Member, rounds: object = None) -> Room:
+        check_ip(member.ip)  # first, so a refused create never closes another room
         if len(rooms) >= caps.max_matches and not evict_longest_away():
             msg = "The server is full right now. Try again in a few minutes."
             raise RefusedError(msg)
-        check_ip(member.ip)
         code = "".join(secrets.choice(CODE_LETTERS) for _ in range(4))
         while code in rooms:
             code = "".join(secrets.choice(CODE_LETTERS) for _ in range(4))

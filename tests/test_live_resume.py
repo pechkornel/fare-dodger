@@ -652,3 +652,25 @@ def test_rooms_count_against_the_address_that_created_them(world: World) -> None
             with client.websocket_connect("/ws", headers=b) as mine:
                 mine.send_json({"type": "create", "size": 1, "name": "Bob"})
                 assert mine.receive_json()["type"] == "welcome"
+
+
+def test_a_create_refused_by_the_address_cap_closes_no_other_room(world: World) -> None:
+    x = {"cf-connecting-ip": "203.0.113.7"}
+    y = {"cf-connecting-ip": "198.51.100.9"}
+    clock = Clock()
+    with app(world, clock, max_matches=2, max_per_ip=1) as client:
+        with client.websocket_connect("/ws", headers=y) as away:
+            away.send_json({"type": "create", "size": 1, "name": "Yan"})
+            welcome = away.receive_json()
+        room_is_away(client, welcome["code"])
+        clock.advance(1000.0)
+        with client.websocket_connect("/ws", headers=x) as here:
+            here.send_json({"type": "create", "size": 1, "name": "Xia"})
+            assert here.receive_json()["type"] == "welcome"
+            with client.websocket_connect("/ws", headers=x) as again:
+                again.send_json({"type": "create", "size": 1, "name": "Xia2"})
+                assert "already in 1 games" in again.receive_json()["message"]
+            assert welcome["code"] in server_rooms(client)
+            with client.websocket_connect("/ws", headers=y) as back:
+                resume(back, welcome)
+                assert back.receive_json()["type"] == "welcome"
