@@ -18,7 +18,8 @@ Dodger has a reason to stay near the Bounty Hunters instead of only running. The
   still at the spot for 3 real seconds. A scrubbed tag is gone and the spot is open again.
 - The Dodgers win when 2 tags (`tags_to_win`) are dry at the same time. The hunters win by
   catching every Dodger or when the round clock runs out (2:30 real time, 8 s plan phase
-  before it).
+  before it). During the plan phase a Dodger can move, hold, buy a ticket or a coffee and
+  ping, but not board.
 - Hunters see a spot being tagged as plain "open". Hunters are Dodgers + 0, so one hunter per
   Dodger. Hunters learn the Dodgers' positions every 600 timetable seconds.
 - Money: the winning team is paid 1500 Ft, the losing team 900 Ft plus 300 Ft per further loss

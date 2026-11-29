@@ -360,8 +360,8 @@ Server (`server.py`):
   (next to `set_keys(Keys(), pid)`), and so does `make_bot`.
 - **Plan phase.** `step_match` freezes a new round for `match.game.cfg.start_freeze_s`
   (8 s in Tags, 3 s in classic) instead of `cfg.freeze_s`. During the freeze, classic still
-  applies only `keys`; Tags applies `keys`, `hold`, `ticket` and `mark` (buying allowed, team
-  pings allowed). The game clock does not run, as today.
+  applies only `keys`; Tags applies `keys`, `hold`, `ticket`, `coffee` and `mark` (buying
+  tickets and coffee allowed, team pings allowed). The game clock does not run, as today.
 - The server snapshot gets `"plan": true` while a Tags round is frozen (`false` otherwise).
 - `Match.view(pid)` gets `"mode"` and, in Tags, `"money": {"bank": int, "earned": int |
   None}` (`None` in classic).
