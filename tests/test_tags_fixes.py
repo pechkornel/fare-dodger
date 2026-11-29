@@ -103,3 +103,33 @@ def test_here_is_empty_while_held_or_brewing(world: World, field: str) -> None:
     assert game.snapshot("d")["tags"]["here"] is not None
     setattr(game.humans["d"].traveller, field, 1e9)
     assert game.snapshot("d")["tags"]["here"] is None
+
+
+# 4. a second person at the spot keeps their hold ----------------------------------------
+
+
+def test_second_dodger_keeps_here_while_the_first_tags(world: World) -> None:
+    game = game_with(world, ["d", "e"], ["h"])
+    game.humans["e"].traveller.pos = spot_a(game).pos
+    hold_at_a(game, "d", 0.5)
+    assert game.snapshot("d")["tags"]["here"]["progress"] is not None
+    assert game.snapshot("e")["tags"]["here"] == {"spot": "A", "action": "tag", "progress": None}
+    assert game.snapshot("h")["tags"]["here"] is None
+
+
+def test_second_hunter_keeps_here_while_the_first_scrubs(world: World) -> None:
+    game = game_with(world, ["d"], ["h", "i"])
+    hold_at_a(game, "d", 3.5)
+    leave(game, "d")
+    game.humans["i"].traveller.pos = spot_a(game).pos
+    hold_at_a(game, "h", 0.5)
+    assert game.snapshot("h")["tags"]["here"]["progress"] is not None
+    assert game.snapshot("i")["tags"]["here"] == {"spot": "A", "action": "scrub", "progress": None}
+    assert game.snapshot("d")["tags"]["here"] is None
+
+
+def test_a_hunter_at_a_tagging_spot_learns_nothing(world: World) -> None:
+    game = game_with(world, ["d"], ["h"])
+    game.humans["h"].traveller.pos = spot_a(game).pos
+    hold_at_a(game, "d", 0.5)
+    assert game.snapshot("h")["tags"]["here"] is None

@@ -1597,10 +1597,12 @@ class LiveGame:
         if not over and not out and free and (at := board.spot_at(pos)) is not None:
             mine = at.holder == key
             action = None
+            # A spot someone else on your team is working keeps its action (with no progress),
+            # so the client does not release your hold; the other team learns nothing.
             if dodger_side:
-                if at.state is SpotState.OPEN or (at.state is SpotState.TAGGING and mine):
+                if at.state in (SpotState.OPEN, SpotState.TAGGING):
                     action = "tag"
-            elif at.state is SpotState.WET or (at.state is SpotState.SCRUBBING and mine):
+            elif at.state in (SpotState.WET, SpotState.SCRUBBING):
                 action = "scrub"
             if action is not None:
                 need = cfg.tag_hold_real_s if action == "tag" else cfg.tag_scrub_real_s
