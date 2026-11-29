@@ -155,6 +155,19 @@ Four tool bugs were found while checking the after sweep; they change how the be
   sweep returns `void` from the call and retries.
 - A full run takes about 45 minutes with software GL.
 
+## Performance
+
+The trees commit (4349bd2) measured `scan()` in headless software GL on random districts:
+the median is about 13 to 15 ms with the tree mask, against 6 to 9 ms before, with a
+maximum of 39 ms. The plan asked for a measurement at a named spot; that measurement was
+not done.
+
+The mask was rebuilt on every `scan()` while a park was near, even when all of its grid
+spots were already planted. `scan()` now first asks `hasUnseenTreeSpot` (in `tree-mask.js`)
+for each near park and builds the mask only for parks that can still get a tree. Planting
+results are the same. The new cost per scan is one pass over the grid spots of the near
+parks, with no tile feature queries. The effect on the timing above was not re-measured.
+
 ## Follow-ups
 
 - Districts whose live radius is bigger than their downloaded layers:
