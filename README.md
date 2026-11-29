@@ -199,7 +199,7 @@ docker compose logs -f game
 
   | Variable | Default | What |
   |---|---:|---|
-  | `FARE_DODGER_MAX_MATCHES` | 20 | rooms (lobbies and matches) at once. When the server is full, a room whose players have all been away is closed for a new game (the one away the longest). If there is none, the game is refused |
+  | `FARE_DODGER_MAX_MATCHES` | 20 | rooms (lobbies and matches) at once. When the server is full, a room whose players have all been away for at least half their seat hold is closed for a new game (the one away the longest). If there is none, the game is refused |
   | `FARE_DODGER_MAX_MATCHES_PER_IP` | 2 | rooms one address can be in at once. A room counts against the address that created or joined it (`CF-Connecting-IP` behind the tunnel) |
   | `FARE_DODGER_IDLE_S` | 120 | a room closes after this many seconds without input from anyone (five times that during a match) |
   | `FARE_DODGER_RESUME_S` | 60 | seconds a player who lost the connection can take their place back, before a bot does |

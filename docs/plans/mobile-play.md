@@ -342,8 +342,9 @@ Review fixes (after the first review, on the same branch):
 - Only real input moves the idle clock.
 - The code and the token of a resume or leave hello are length-capped (8 and 64 characters).
 - Client: departure taps and Pick work with any finger. A reconnect lets go of the joystick
-  and the sprint button. The watchdog counts from message arrival and tolerates stalls and
-  waking.
+  and the sprint button. The watchdog records when the message handler ran, not when the
+  message arrived, and relies on the stall detector and the `visibilitychange` reset to
+  tolerate stalls and waking.
 - Tests: the resume tests run on a fake clock (`create_app(clock=...)`). The pure touch
   helpers moved to `touch-core.js`. Their Node tests (`tests/js/touch.test.mjs`) run in CI on
   Ubuntu and Windows, with Node 22.
@@ -373,3 +374,11 @@ Suggested follow-ups:
 - Unit tests for the DOM and gesture code in `touch.js`. The pure helpers already have Node
   tests (`touch-core.js`).
 - A script in the repo that renders the icon PNGs from `icon.svg`.
+- The default trusted proxy list includes all private ranges while compose binds `0.0.0.0`
+  by default, so a peer on the LAN can spoof `CF-Connecting-IP` and dodge the per-address
+  cap. Use `GAME_BIND=127.0.0.1`, or narrow `FARE_DODGER_TRUSTED_PROXIES` to the tunnel
+  container.
+- The per-address cap keys on the exact IPv6 address, so one host with many addresses in a
+  /64 gets many slots. Key IPv6 by its /64.
+- Leave and resume hellos have no rate limit. Guessing a token is infeasible, so the risk is
+  only connection spam.

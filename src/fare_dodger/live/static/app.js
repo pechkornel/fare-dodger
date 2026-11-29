@@ -633,7 +633,9 @@ function openSocket(hello) {
   socket.onopen = () => socket.send(JSON.stringify(hello));
   socket.onmessage = (ev) => {
     if (ws !== socket) return;
-    lastMessageAt = performance.now(); // first thing: when it arrived, not when we got to it
+    // First thing: when the handler ran. After a freeze or throttling that is later than the
+    // arrival, so the stall detector and the visibilitychange reset cover for it.
+    lastMessageAt = performance.now();
     const msg = JSON.parse(ev.data);
     if (msg.type === "welcome") {
       saveSession({ code: msg.code, token: msg.token, solo: wasSolo });

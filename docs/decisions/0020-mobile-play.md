@@ -49,9 +49,11 @@ desktop window keeps its layout and phones get the new one.
   `FARE_DODGER_RESUME_SOLO_S` seconds (default 120), and the match does not advance in the
   meantime. Nobody else is playing, so pausing costs nobody anything, and a phone lock should
   not lose a round. In multiplayer the round goes on and the character stands still.
-- The idle clock moves only on real input, never on a pause or a resume. A paused solo room
-  also closes at the in-match idle limit if that comes first. With the defaults, the 120 s
-  hold ends first.
+- The idle clock moves only on real input (a key held or sprint, or an action such as use,
+  ticket or start), never on a pause, a resume or an all-false `keys` message. A paused solo
+  room closes at the 120 s hold or at the in-match idle limit counted from the last real
+  input, whichever comes first. Example: a Dodger who stood still for 9 minutes and then
+  locked the phone is closed about 60 s later, at the 10 minute limit, not after 120 s.
 - **Leave hello.** `{"type": "leave", "code", "token"}` frees a held seat at once, from a
   new socket. It answers `left` and closes. A token that matches nothing just closes. The
   client sends it in three cases: before Play solo, Create or Join when it has a saved seat
@@ -65,8 +67,10 @@ desktop window keeps its layout and phones get the new one.
 - The client keeps `{code, token}` in `sessionStorage`, shows a Reconnecting banner, retries
   with backoff and on `online` and `visibilitychange`, and gives up at `grace_s` plus 10
   seconds. After a reload, the menu offers "Rejoin game". Reconnecting also lets go of the
-  joystick and the sprint button. The watchdog counts from when a message arrives, and it
-  gives a frozen or throttled page one more period before it calls the socket dead.
+  joystick and the sprint button. The watchdog records when the message handler ran
+  (`performance.now()` in `onmessage`), not when the message arrived. It relies on a stall
+  detector and a reset on `visibilitychange` to give a frozen or throttled page one more
+  period before it calls the socket dead.
 
 **Phone layout.**
 - Portrait: a bottom sheet for the stop (at most three departures, scrolls inside, can be
