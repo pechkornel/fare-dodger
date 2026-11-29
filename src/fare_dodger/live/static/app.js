@@ -377,12 +377,18 @@ function addOverlays() {
     paint: { "fill-color": INK, "fill-opacity": 0.3 } });
   add({ id: "area-edge", type: "line", source: "area", filter: ["==", ["get", "kind"], "edge"],
     paint: { "line-color": INK, "line-width": 3, "line-dasharray": [3, 2.5] } });
-  add({ id: "lines-casing", type: "line", source: "lines",
+  const surface = ["!", ["get", "underground"]];
+  add({ id: "lines-casing", type: "line", source: "lines", filter: surface,
     layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": INK, "line-width": 8, "line-opacity": 0.18 } });
-  add({ id: "lines", type: "line", source: "lines",
+  add({ id: "lines", type: "line", source: "lines", filter: surface,
     layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": ["get", "color"], "line-width": 5, "line-opacity": 0.75 } });
+  // Underground runs (metro in a tunnel): a thin dashed line, no casing.
+  add({ id: "lines-underground", type: "line", source: "lines",
+    filter: ["get", "underground"],
+    paint: { "line-color": ["get", "color"], "line-width": 3, "line-dasharray": [2, 2],
+      "line-opacity": 0.5 } });
   // The way the chosen departure (or your ride) goes next: a white-cased line with arrows.
   map.addSource("ahead", { type: "geojson", data: fc([]) });
   add({ id: "ahead-casing", type: "line", source: "ahead",
@@ -434,7 +440,7 @@ function drawStatic(w) {
   ]));
   map.getSource("lines").setData(fc(w.lines.map((line) => feature(
     { type: "LineString", coordinates: line.path.map(lngLat) },
-    { color: MODE_COLORS[line.mode] || "#888" }))));
+    { color: MODE_COLORS[line.mode] || "#888", underground: !!line.underground }))));
   map.getSource("stations").setData(fc(w.stations.map((st) => feature(
     { type: "Point", coordinates: lngLat(st.pos) }, { name: st.name }))));
   // Café signs stay visible in the 3D town too (they are not ``.entity`` markers).
@@ -1651,8 +1657,10 @@ function minimapBase() {
   for (const line of world.lines) {
     minimapPath(c, line.path);
     c.strokeStyle = MODE_COLORS[line.mode] || "#888";
+    c.setLineDash(line.underground ? [3 * mini.dpr, 3 * mini.dpr] : []);
     c.stroke();
   }
+  c.setLineDash([]);
   c.globalAlpha = 1;
   for (const st of world.stations) {
     const [x, y] = mini.project(st.pos);
