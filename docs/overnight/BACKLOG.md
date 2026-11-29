@@ -41,3 +41,21 @@ Low findings and follow-ups from the overnight run, 2026-11-29.
   district-scale minimap. Centring and zooming the minimap on the spot area would read better.
 - Tags phone plan banner shows a doubled shadow box; wet pins stack the letter and "💧13"
   tightly at 46px; the desktop spot arrow label can sit close to the help bar.
+
+## From the view bugs review (low)
+
+- `reroute_wet_hops` calls `StreetGraph.route` (A*, no cap) per wet straight hop at district
+  load; an unreachable goal searches the whole street component. Stop once the cost passes
+  `MAX_DETOUR * distance + slack`. Only GTFS and OSM data feed it, so not player-triggered.
+- `cli.py` prints one stderr line per wet hop left straight, uncapped. Print a count instead.
+- View sweep follow-ups (docs/design/view-bugs.md): two districts (Lánchíd, Margit híd) are drawn
+  bigger in `configs/live.toml` than their downloaded OSM layers, so a plain run downloads them
+  again; phone HUD and stop sheet leave about 40% of the screen for the map; vehicle chains bend
+  at corners and metro trains draw on the surface; houses on slopes float; buses in the Castle
+  Hill tunnel draw as surface lines; move the sweep tool into the repo; sweep the other 15
+  districts later.
+- `hop_underground` treats any HÉV hop over water as a tunnel, but `WaterMask` cuts out only
+  highway bridges, not railway bridges. It will misfire on a rail-only HÉV bridge once such a
+  district has its water layer (none in the current pool).
+- `TreeMask.insert` stores a shape in every cell of its bounding box (a long diagonal road
+  fills about 50 x 50 cells), and `blocked()` allocates `rings.slice(1)` per check.

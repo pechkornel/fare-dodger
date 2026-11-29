@@ -60,3 +60,23 @@ One entry per feature: result, time, what broke, what fixed it, fix rounds.
   the rebase conflicted in the import lines and the test file; resolved by hand (union of the
   imports, both test blocks). The usage limit stalled the run from about 02:30 to 09:25.
 - Fix rounds: 2 (plus 1 balance re-tune).
+
+## Feature 1: view bugs (01:58 to 02:30, then 09:25 to about 12:20)
+
+- Result: done, merged after Tags. Before and after shots in `docs/design/view-bugs.md`.
+- Fixed: trees off water, roads, rail and houses (tree mask, plus a guard so the mask is only
+  built when a park has unseen spots); street, station and place names above the 3D town;
+  underground metro drawn thin and dashed (map and minimap); straight fallback hops of street
+  modes rerouted over a bridge; desktop toast stack 3 for 5 s (was 5 for 6 s), from the sweep.
+- Sweep: 6 districts with full OSM layers, 124 before and 125 after shots. Not bugs: the bus
+  over the Chain Bridge (true GTFS shape), "Round lost!" (the idle sweep Dodger is caught),
+  the phone zoom (a sweep tool bug, fixed in the tool only).
+- Review: no high. 2 medium fixed with regression tests (the reroute also moved HÉV and ferry
+  hops onto streets; the tree mask was rebuilt on every scan). Security: 2 low (backlog).
+- Look: the after sweep plus a browser smoke check of the tree guard (trees in parks, none
+  on the river, planting after panning).
+- What broke: the before sweep agent's game server was likely killed by another agent's
+  `pkill -f "fare-dodger play"`; two districts are drawn bigger than their downloaded OSM
+  layers, so the sweep shrank them; merging the overnight branch (with Tags) into the
+  feature branch conflicted in two import blocks (resolved by keeping both).
+- Fix rounds: 1.
