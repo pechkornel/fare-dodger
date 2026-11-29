@@ -139,6 +139,15 @@ def client_ip(headers: Mapping[str, str], peer: str | None, trusted: Sequence[IP
     return peer or "?"
 
 
+def trusted_from_env(text: str) -> tuple[IPNetwork, ...]:
+    """The trusted networks from the environment: unset or empty means the default (compose
+    passes an unset variable as empty), and ``none`` means nobody."""
+    text = text.strip()
+    if text.lower() == "none":
+        return ()
+    return parse_networks(text or DEFAULT_TRUSTED_PROXIES)
+
+
 @dataclass(frozen=True)
 class Limits:
     max_matches: int = 20
@@ -158,11 +167,11 @@ class Limits:
             max_matches=int(env.get("FARE_DODGER_MAX_MATCHES", cls.max_matches)),
             max_per_ip=int(env.get("FARE_DODGER_MAX_MATCHES_PER_IP", cls.max_per_ip)),
             idle_s=float(env.get("FARE_DODGER_IDLE_S", cls.idle_s)),
-            resume_s=float(env.get("FARE_DODGER_RESUME_S", cls.resume_s)),
-            resume_solo_s=float(env.get("FARE_DODGER_RESUME_SOLO_S", cls.resume_solo_s)),
-            trusted_proxies=parse_networks(
-                env.get("FARE_DODGER_TRUSTED_PROXIES", DEFAULT_TRUSTED_PROXIES)
+            resume_s=float(env.get("FARE_DODGER_RESUME_S", "").strip() or cls.resume_s),
+            resume_solo_s=float(
+                env.get("FARE_DODGER_RESUME_SOLO_S", "").strip() or cls.resume_solo_s
             ),
+            trusted_proxies=trusted_from_env(env.get("FARE_DODGER_TRUSTED_PROXIES", "")),
         )
 
 

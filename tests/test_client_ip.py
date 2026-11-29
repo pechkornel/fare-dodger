@@ -53,8 +53,25 @@ def test_trusted_proxies_come_from_the_environment(monkeypatch: pytest.MonkeyPat
     only = Limits.from_env().trusted_proxies
     assert client_ip(CF, "203.0.113.50", only) == "203.0.113.7"
     assert client_ip(CF, "10.0.0.1", only) == "10.0.0.1"
+    # Empty (what compose passes for an unset variable) means the default, not nobody.
     monkeypatch.setenv("FARE_DODGER_TRUSTED_PROXIES", "")
-    assert Limits.from_env().trusted_proxies == ()
+    assert Limits.from_env().trusted_proxies == TRUSTED
+    monkeypatch.setenv("FARE_DODGER_TRUSTED_PROXIES", "  ")
+    assert Limits.from_env().trusted_proxies == TRUSTED
+    # "none" trusts nobody.
+    for word in ("none", "NONE", " None "):
+        monkeypatch.setenv("FARE_DODGER_TRUSTED_PROXIES", word)
+        assert Limits.from_env().trusted_proxies == ()
+
+
+def test_empty_resume_settings_fall_back_to_the_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FARE_DODGER_RESUME_S", "")
+    monkeypatch.setenv("FARE_DODGER_RESUME_SOLO_S", " ")
+    limits = Limits.from_env()
+    assert limits.resume_s == 60.0
+    assert limits.resume_solo_s == 120.0
+    monkeypatch.setenv("FARE_DODGER_RESUME_S", "15")
+    assert Limits.from_env().resume_s == 15.0
 
 
 @pytest.fixture(scope="module")
