@@ -34,6 +34,9 @@ if TYPE_CHECKING:
 
 Point = tuple[float, float]
 
+#: Modes that drive on streets, so a hop over water can be rerouted over a bridge.
+STREET_MODES = frozenset({Mode.BUS, Mode.TROLLEYBUS, Mode.TRAM})
+
 
 def distance(a: Point, b: Point) -> float:
     return math.hypot(a[0] - b[0], a[1] - b[1])
@@ -319,7 +322,8 @@ class World:
     def reroute_wet_hops(self) -> tuple[int, list[str]]:
         """Send straight (shapeless) hops that cross water over a bridge, along the streets.
 
-        Metro hops are left alone (they run in tunnels). Returns how many hops were
+        Only street modes (bus, trolleybus, tram) are rerouted: metro and suburban rail run in
+        tunnels or on their own bridges, and a ferry sails. Returns how many hops were
         rerouted and a line ``"<route>: <stop> to <stop>"`` for each wet hop that stayed
         straight because no dry street route of reasonable length exists. Needs streets
         and water; without them nothing changes."""
@@ -329,7 +333,7 @@ class World:
         names = self.tt.node_name
         done, left = 0, []
         for p, stops in enumerate(self._stops):
-            if self.tt.pattern_mode(p) is Mode.METRO:
+            if self.tt.pattern_mode(p) not in STREET_MODES:
                 continue
             for i, straight in enumerate(self._straight[p]):
                 path = self._paths[p][i][0]

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from fare_dodger.config import NetworkConfig
+from fare_dodger.live.game import hop_underground
 from fare_dodger.live.shapes import MAX_DETOUR, MAX_DETOUR_SLACK_M, Hops, build_hops
 from fare_dodger.live.streets import StreetGraph
 from fare_dodger.live.water import WaterMask
@@ -124,6 +125,23 @@ def test_a_metro_hop_over_water_is_left_straight(world: World) -> None:
     _count, left = world.reroute_wet_hops()
     assert world.hop_paths(p)[i] == before
     assert all(not line.startswith(f"{world.tt.pat_route_name[p]}:") for line in left)
+
+
+@pytest.mark.parametrize("mode", [Mode.SUBURBAN_RAIL, Mode.FERRY])
+def test_a_wet_rail_or_ferry_hop_is_left_straight(
+    world: World, monkeypatch: pytest.MonkeyPatch, mode: Mode
+) -> None:
+    p, i = find_hop(world, surface)
+    before = world.hop_paths(p)[i]
+    water, streets = river_and_streets(world, p, i)
+    world.water = water
+    world.set_streets(streets)
+    monkeypatch.setattr(world.tt, "pattern_mode", lambda _p: mode)
+    assert crosses_water(before, water)
+    world.reroute_wet_hops()
+    assert world.hop_paths(p)[i] == before
+    if mode is Mode.SUBURBAN_RAIL:
+        assert hop_underground(world, p, i)
 
 
 def test_no_bridge_leaves_the_hop_straight_and_reports_it(world: World) -> None:
