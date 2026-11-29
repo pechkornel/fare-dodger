@@ -295,8 +295,8 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
   display: flex; flex-direction: column; align-items: center; place-content: unset; }
 #countdown.plan[hidden] { display: none; }
 #countdown.plan .number { font-size: 44px; -webkit-text-stroke: 3px var(--ink);
-  text-shadow: 3px 3px 0 var(--ink); }
-#countdown.plan .what { margin-top: 4px; font-size: 14px; padding: 4px 12px; white-space: nowrap; }
+  text-shadow: 3px 3px 0 var(--ink); margin-bottom: 6px; }
+#countdown.plan .what { margin-top: 8px; font-size: 14px; padding: 4px 12px; white-space: nowrap; }
 /* Plan banner text: a small head, the goal in bold, one line of rules. */
 #countdown.plan .what { display: flex; flex-direction: column; align-items: center; gap: 1px; }
 #countdown.plan .what small { font-size: 11px; font-weight: 600; color: var(--muted); }
@@ -471,7 +471,10 @@ body.touch #action-btn kbd { display: none; }
 #menu { position: absolute; inset: 0; z-index: 3000; display: grid; place-items: center;
   background: rgba(251, 241, 214, 0.55); backdrop-filter: blur(2px); }
 #menu[hidden] { display: none; }
-.menu-card { max-width: min(520px, calc(100vw - 32px)); }
+.menu-card { max-width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; }
+#how-tags[hidden], #how-tags-list[hidden], #how-classic-list[hidden] { display: none; }
+.how-dots { display: none; }
 .menu-logo { font-size: 64px; font-weight: 700; line-height: 1; color: var(--ink);
   text-shadow: 4px 4px 0 var(--sun); }
 .menu-sub { margin: 6px 0 16px; color: var(--muted); font-weight: 600; letter-spacing: 0.5px; }
@@ -553,6 +556,10 @@ body.touch #action-btn kbd { display: none; }
   .how-cards::-webkit-scrollbar { display: none; }
   .how-card { flex: 0 0 78%; scroll-snap-align: center; }
   .how-tabs button { min-height: 44px; }
+  .how-dots { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+  .how-dots i { width: 10px; height: 10px; border: 2px solid var(--ink); border-radius: 50%;
+    background: var(--paper); }
+  .how-dots i.on { background: var(--ink); }
 }
 #recap { display: block; width: 200px; height: 200px; margin: 6px auto 2px; border: 3px solid var(--ink);
   border-radius: 14px; }
@@ -868,9 +875,9 @@ body.touch.tags #tag-line { top: calc(var(--strip-bottom) + 8px); left: calc(52p
   text-overflow: ellipsis; max-width: calc(100vw - 52px - 128px - var(--sal) - var(--sar)); }
 body.touch.tags #feed { top: calc(var(--strip-bottom) + 44px); }
 body.touch #tag-hint { display: none; }
-body.touch #countdown.plan { inset: calc(var(--strip-bottom) + 44px) auto auto calc(12px + var(--sal));
+body.touch #countdown.plan { inset: calc(var(--strip-bottom) + 44px) auto auto calc(56px + var(--sal));
   transform: none; flex-direction: row; align-items: flex-start; gap: 8px;
-  width: calc(100vw - 150px - var(--sal) - var(--sar)); }
+  width: calc(100vw - 194px - var(--sal) - var(--sar)); }
 body.touch #countdown.plan .number { font-size: 40px; -webkit-text-stroke: 3px var(--ink);
   text-shadow: 3px 3px 0 var(--ink); }
 body.touch #countdown.plan .what { white-space: normal; text-align: left; font-size: 12px;
@@ -927,6 +934,8 @@ body.touch .menu-row span { flex: 1 0 100%; margin: 0; text-align: left; }
 body.touch .menu-row button { flex: 1 1 0; min-width: 0; padding: 9px 8px; }
 body.touch .menu-row input { min-width: 0; }
 body.touch .how summary { min-height: 44px; display: flex; align-items: center; }
+body.touch .how summary::before { content: "\25B8"; margin-right: 8px; font-size: 18px; }
+body.touch .how[open] summary::before { content: "\25BE"; }
 body.touch .lobby-code { font-size: 48px; }
 body.touch .lobby-team { min-width: 0; padding: 8px; font-size: 14px; overflow-wrap: anywhere; }
 body.touch .lobby-note { font-size: 14px; margin: 6px 0; }
@@ -1018,7 +1027,9 @@ body.touch .big-emoji { font-size: 52px; }
   padding: 8px 12px 8px 16px; font-weight: 700; font-size: 16px; background: var(--sun); }
 #coach[hidden], #coach-text[hidden] { display: none; }
 #coach button { margin: 0; padding: 4px 12px; font-size: 13px; background: var(--paper);
-  color: var(--ink); flex: none; }
+  color: var(--ink); flex: none; border: 3px solid var(--ink); border-radius: 12px; font: inherit;
+  font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 2px 2px 0 var(--ink); }
+#coach button:active { transform: translate(2px, 2px); box-shadow: none; }
 body.in-menu #coach { display: none; }
 /* Phone: a strip in the band under the HUD strip (the feed's band), so it never covers the stop
    sheet or the action button; the feed and the plan banner move down while it shows. */

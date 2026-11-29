@@ -75,7 +75,20 @@ function renderHow(side) {
     box.append(el);
   });
   box.scrollLeft = 0;
+  const dots = $("how-dots");
+  dots.innerHTML = "";
+  HOW_CARDS[side].cards.forEach(() => dots.append(document.createElement("i")));
+  markHowDot();
 }
+// The carousel dot of the card nearest the left edge (phones only; CSS hides the dots elsewhere).
+function markHowDot() {
+  const box = $("how-cards");
+  const cards = box.children;
+  const w = cards.length > 1 ? cards[1].offsetLeft - cards[0].offsetLeft : 0;
+  const at = w > 0 ? Math.min(cards.length - 1, Math.max(0, Math.round(box.scrollLeft / w))) : 0;
+  [...$("how-dots").children].forEach((d, i) => d.classList.toggle("on", i === at));
+}
+$("how-cards").addEventListener("scroll", markHowDot, { passive: true });
 renderHow(defaultHowTab(null));
 
 const ROLE_LABEL = { dodger: "🏃 Dodger", hunter: "🤠 Bounty Hunter" };
@@ -1875,6 +1888,10 @@ function pickMode(m) {
   }
   try { localStorage.setItem(MODE_KEY, gameMode); } catch { /* */ }
   $("play-tutorial").hidden = gameMode !== "tags";
+  // How to play: the cards and the short list for Tags, the long list for Classic.
+  $("how-tags").hidden = gameMode !== "tags";
+  $("how-tags-list").hidden = gameMode !== "tags";
+  $("how-classic-list").hidden = gameMode === "tags";
 }
 for (const button of document.querySelectorAll("#mode-row [data-mode]")) {
   button.addEventListener("click", () => pickMode(button.dataset.mode));

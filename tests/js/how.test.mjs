@@ -20,3 +20,9 @@ test("the default tab follows the next role", () => {
   assert.equal(defaultHowTab("dodger"), "dodger");
   assert.equal(defaultHowTab(null), "dodger");
 });
+
+test("a number and its unit never split across lines", () => {
+  for (const side of Object.values(HOW_CARDS)) {
+    for (const c of side.cards) assert.doesNotMatch(c.text, /\d s\b/);
+  }
+});
