@@ -26,3 +26,13 @@ One entry per feature: result, time, what broke, what fixed it, fix rounds.
 - What broke: task branches tracking `origin/<feature>` make `git branch -d` refuse after a
   local fast-forward; deleted with `-D` after checking they are ancestors of HEAD. Ruff in
   the main checkout also formats agent scratch scripts under the git-ignored `results/`.
+
+## Usage limit stall (about 02:30 to 09:25)
+
+- All four running agents (view-bugs sweep, Tags desktop client, Tags tuning, feature 3 plan)
+  stopped at the 5-hour usage limit. Nothing woke the run after the reset at 02:50; it
+  continued at 09:25 when the session was prompted again. Work in the worktrees was kept and
+  the agents were resumed where they stopped.
+- State at the stall: feature 0 merged. Feature 1 tasks 1 to 6 merged on `fix/view-bugs-2`
+  (task 0 sweep, 7 and 8 open). Feature 2 tasks 1 to 8 and 10 merged on `feat/tags`
+  (9, 11, 12, 13 open).
