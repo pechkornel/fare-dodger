@@ -95,3 +95,32 @@ export function treeSpot(x, y, ring, holes, mask) {
   if (holes.some((hole) => pointInRing(x, y, hole))) return "blocked";
   return mask.blocked(x, y) ? "blocked" : "plant";
 }
+
+// The jittered spot of grid cell (i, j), or null when the cell gets no tree at this density.
+// `hash` maps a number to [0, 1). Shared by planting and hasUnseenTreeSpot, so they agree.
+export function treeGridSpot(i, j, spacing, density, hash) {
+  const h = hash(i * 7919 + j * 104729);
+  if (h > density) return null;
+  return {
+    h,
+    x: (i + 0.2 + 0.6 * hash(h * 13 + 1)) * spacing,
+    y: (j + 0.2 + 0.6 * hash(h * 17 + 2)) * spacing,
+  };
+}
+
+// Whether a park (outer `ring` of {x, y}) still has a grid spot that planting could settle:
+// inside the ring and not in `seen` (keys "t<i>,<j>"). Cheap: no mask needed.
+export function hasUnseenTreeSpot(ring, spacing, density, seen, hash) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const v of ring) {
+    x0 = Math.min(x0, v.x); y0 = Math.min(y0, v.y); x1 = Math.max(x1, v.x); y1 = Math.max(y1, v.y);
+  }
+  for (let i = Math.floor(x0 / spacing); i <= x1 / spacing; i++) {
+    for (let j = Math.floor(y0 / spacing); j <= y1 / spacing; j++) {
+      if (seen.has(`t${i},${j}`)) continue;
+      const spot = treeGridSpot(i, j, spacing, density, hash);
+      if (spot && pointInRing(spot.x, spot.y, ring)) return true;
+    }
+  }
+  return false;
+}

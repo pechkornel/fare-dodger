@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Batcher, PROPS, cellOf, fromArrays, makeBuilding, pointInRing } from "./houses.js";
-import { TreeMask, treeSpot } from "./tree-mask.js";
+import { TreeMask, hasUnseenTreeSpot, treeGridSpot, treeSpot } from "./tree-mask.js";
 
 /** Zoom at which the map switches between the flat view and the toy town. */
 export const SWITCH_ZOOM = 15.5;
@@ -1048,9 +1048,13 @@ export class ToyTown {
         }
       }
     }
-    if (!parks.length) return;
-    const mask = this.treeMask(parks);
-    for (const { poly, density } of parks) this.plantTrees(poly, density, mask);
+    // Skip parks with nothing left to plant: the mask is the costly part of a scan.
+    const spacing = this.limits.treeSpacing;
+    const open = parks.filter(({ poly, density }) => hasUnseenTreeSpot(
+      poly[0].map(([lon, lat]) => this.local(lat, lon)), spacing, density, this.seen, hash));
+    if (!open.length) return;
+    const mask = this.treeMask(open);
+    for (const { poly, density } of open) this.plantTrees(poly, density, mask);
   }
 
   // Water, roads, rail and houses from the loaded tiles that meet the parks' bounding box.
@@ -1132,10 +1136,9 @@ export class ToyTown {
         if (this.treeCount >= this.limits.maxTrees) break;
         const key = `t${i},${j}`;
         if (this.seen.has(key)) continue;
-        const h = hash(i * 7919 + j * 104729);
-        if (h > density) continue;
-        const x = (i + 0.2 + 0.6 * hash(h * 13 + 1)) * spacing;
-        const y = (j + 0.2 + 0.6 * hash(h * 17 + 2)) * spacing;
+        const grid = treeGridSpot(i, j, spacing, density, hash);
+        if (!grid) continue;
+        const { h, x, y } = grid;
         const spot = treeSpot(x, y, ring, holes, mask);
         if (spot === "outside") continue;   // another tile's piece of the park may hold it
         this.seen.add(key);

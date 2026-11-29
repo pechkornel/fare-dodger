@@ -97,3 +97,28 @@ test("cross-tile: a hole cut by a tile clip gets no tree from either piece", () 
   }
   assert.ok(planted > 0);
 });
+
+test("hasUnseenTreeSpot: true until every grid spot of the park is seen", async () => {
+  const { hasUnseenTreeSpot, treeGridSpot } = await import(
+    "../../src/fare_dodger/live/static/tree-mask.js");
+  const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+  const ring = square(0, 0, 100, 100);
+  const seen = new Set();
+  assert.equal(hasUnseenTreeSpot(ring, 10, 0.85, seen, hash), true);
+  for (let i = 0; i <= 10; i++) {
+    for (let j = 0; j <= 10; j++) {
+      const s = treeGridSpot(i, j, 10, 0.85, hash);
+      if (s && pointInRing(s.x, s.y, ring)) seen.add(`t${i},${j}`);
+    }
+  }
+  assert.equal(hasUnseenTreeSpot(ring, 10, 0.85, seen, hash), false);
+  seen.delete([...seen][0]);
+  assert.equal(hasUnseenTreeSpot(ring, 10, 0.85, seen, hash), true);
+});
+
+test("treeGridSpot: null above the density, a jittered spot inside its cell otherwise", async () => {
+  const { treeGridSpot } = await import("../../src/fare_dodger/live/static/tree-mask.js");
+  assert.equal(treeGridSpot(3, 4, 10, -1, () => 0.5), null);
+  const s = treeGridSpot(3, 4, 10, 1, () => 0.5);
+  assert.ok(s.x > 30 && s.x < 40 && s.y > 40 && s.y < 50);
+});
