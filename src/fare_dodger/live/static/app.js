@@ -14,6 +14,7 @@ import { trackerModel } from "./tracker-core.js";
 import { HOW_CARDS, defaultHowTab } from "./how-core.js";
 import { recapLayers, recapLine } from "./recap-core.js";
 import { arrowTargets, routeGeoJSON, routeLine } from "./route-core.js";
+import { alertTop, avoidRects, inFrame, shouldToast } from "./layout-core.js";
 
 const KEYMAP = {
   KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
@@ -963,14 +964,18 @@ function render(s) {
       lastRecap = { round: match.round, recap: e.recap };
       if (!$("overlay").hidden) drawRecap(s);
     }
-    // The action button already shows the tag percentage: no "Tagging A" toast.
-    if (e.text && !(alertsOn && e.kind === "tag_started")) toast(e.kind, e.text);
+    // The action button already shows the tag percentage: no "Tagging A" toast, and no toast
+    // that repeats the alert banner.
+    const banner = alertsOn ? alertFor(e, s.role, s.tags, s.player?.name) : null;
+    if (e.text && !(alertsOn && e.kind === "tag_started") && shouldToast(e, banner)) {
+      toast(e.kind, e.text);
+    }
     // A Bounty Hunter's tag alert: the arrow to that spot flashes for 2 s.
     if (alertsOn && e.kind === "tag_done" && s.role === "hunter" && e.spot) {
       spotFlash.set(e.spot, performance.now() + 2000);
     }
     // A Tags alert banner brings its own sound: nothing else plays for that event.
-    if (alertsOn && showAlert(alertFor(e, s.role, s.tags, s.player?.name))) continue;
+    if (banner && showAlert(banner)) continue;
     if (e.kind === "inspection") {
       const ok = e.text.includes("valid");
       burst(ok ? "good" : "bad");
@@ -2112,7 +2117,13 @@ function drawAlert() {
   void el.offsetWidth;   // restart the pop animation for a replacing alert
   el.classList.add("pop");
   const bar = ($("tracker").hidden ? $("topbar") : $("tracker")).getBoundingClientRect();
-  el.style.top = `${Math.round(bar.bottom + 8)}px`;
+  // The phone HUD strip sits under the tracker: clear it too, when it is in the banner's way
+  // (landscape keeps it in a column on the left).
+  const h = $("hud").hidden ? null : $("hud").getBoundingClientRect();
+  const a = el.getBoundingClientRect();
+  const hud = h && h.left < a.right && h.right > a.left ? h.bottom : null;
+  el.style.top = `${alertTop({ touch: document.body.classList.contains("touch"),
+    barBottom: bar.bottom, hudBottom: hud })}px`;
 }
 
 function alertEnded() {
