@@ -1867,11 +1867,19 @@ function metresBetween([lat1, lon1], [lat2, lon2]) {
   return Math.hypot((lat2 - lat1) * 111320, (lon2 - lon1) * 111320 * k);
 }
 
+function fmtDist(m) {
+  return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+}
+
 function renderPingArrow(s) {
   const show = s.role === "hunter" && s.ping && s.status === "running";
   edgeArrow($("ping-arrow"), $("ping-pointer"), $("ping-dist"), show ? s.ping.pos : null, s);
   const goal = s.delivery && s.status === "running" ? s.delivery.pos : null;
   edgeArrow($("goal-arrow"), $("goal-pointer"), $("goal-dist"), goal, s);
+  // Tags: the nearest spot worth walking to (open for Dodgers, wet for hunters).
+  const spot = s.mode === "tags" && s.status === "running" ? arrowTarget(s.tags, s.role) : null;
+  edgeArrow($("spot-arrow"), $("spot-pointer"), $("spot-dist"), spot ? spot.pos : null, s,
+    spot ? `${spot.letter} · ${fmtDist(spot.distance_m ?? metresBetween(s.player.pos, spot.pos))}` : "");
 }
 
 // Zoomed in and tilted, a far point can lie beyond the horizon, where project() returns
@@ -1891,7 +1899,8 @@ function showIfOnScreen(marker, pos) {
 }
 
 // An arrow at the screen edge pointing at ``target`` (lat, lon) when it is off screen.
-function edgeArrow(el, pointer, label, target, s) {
+// `text` replaces the plain distance label (Tags: the spot letter and distance).
+function edgeArrow(el, pointer, label, target, s, text = "") {
   if (!target) { el.hidden = true; return; }
   const box = map.getContainer().getBoundingClientRect();
   // The frame the arrow runs along: clear of the top bar and the bottom controls.
@@ -1926,8 +1935,7 @@ function edgeArrow(el, pointer, label, target, s) {
   el.style.left = `${cx + sx * t}px`;
   el.style.top = `${cy + sy * t}px`;
   pointer.style.transform = `rotate(${Math.atan2(sy, sx)}rad)`;
-  const m = metresBetween(from, target);
-  label.textContent = m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+  label.textContent = text || fmtDist(metresBetween(from, target));
   el.hidden = false;
 }
 

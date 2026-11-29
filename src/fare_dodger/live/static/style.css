@@ -325,7 +325,8 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
   border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink);
   animation: bump 1.2s ease-in-out infinite; }
 .edge-arrow .arrow i { font-style: normal; display: block; line-height: 1; }
-.edge-arrow .goal-dist, #ping-dist, #goal-dist { padding: 1px 8px; border: 2px solid var(--ink); border-radius: 999px;
+.edge-arrow.spot .arrow { background: #ffd84a; color: var(--ink); }
+.edge-arrow .goal-dist, #ping-dist, #goal-dist, #spot-dist { padding: 1px 8px; border: 2px solid var(--ink); border-radius: 999px;
   background: #fff; font-size: 13px; font-weight: 700; }
 
 /* --- get on / get off switch ---------------------------------------------------------- */
@@ -727,7 +728,8 @@ body.touch #jail-banner .where { font-size: 14px; }
 body.touch #countdown .number { font-size: 96px; -webkit-text-stroke: 4px var(--ink);
   text-shadow: 6px 6px 0 var(--ink); }
 body.touch #countdown .what { max-width: calc(100vw - 32px); font-size: 16px; text-align: center; }
-body.touch .edge-arrow #goal-dist, body.touch .edge-arrow #ping-dist { font-size: 14px; }
+body.touch .edge-arrow #goal-dist, body.touch .edge-arrow #ping-dist,
+body.touch .edge-arrow #spot-dist { font-size: 14px; }
 
 /* Help card (the "?" button). */
 body.touch.playing .help-card:not([hidden]) { position: fixed; inset: 0; z-index: 2100;
