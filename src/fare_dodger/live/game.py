@@ -35,7 +35,15 @@ from fare_dodger.live.streets import RouteFollower
 from fare_dodger.live.tag_bots import TagHunters
 from fare_dodger.live.tag_dodger_bot import TagDodgerBot
 from fare_dodger.live.tags import Holder, SpotState, TagBoard, TagEvent, pick_spots, tag_starts
-from fare_dodger.live.world import Departure, Point, World, distance, step_towards
+from fare_dodger.live.world import (
+    Departure,
+    Point,
+    World,
+    crosses_water,
+    distance,
+    step_towards,
+)
+from fare_dodger.modes import Mode
 from fare_dodger.routing.raptor import reachable
 from fare_dodger.timeutil import format_hms
 
@@ -1641,22 +1649,57 @@ class LiveGame:
         }
 
 
+def split_runs(hops: list[list[Point]], underground: list[bool]) -> list[tuple[bool, list[Point]]]:
+    """Join consecutive hops with the same flag into runs. Runs meet at the shared stop
+    point, so the line has no gap."""
+    runs: list[tuple[bool, list[Point]]] = []
+    for path, flag in zip(hops, underground, strict=True):
+        if runs and runs[-1][0] == flag:
+            runs[-1][1].extend(path[1:])
+        else:
+            runs.append((flag, list(path)))
+    return runs
+
+
+def hop_underground(world: World, pattern: int, hop: int, path: list[Point] | None = None) -> bool:
+    """Whether a hop runs in a tunnel: any metro hop, and a suburban rail hop that is over
+    water on the map (GTFS has no tunnel flag). Trams and buses over water are bridges.
+    ``path`` is the hop's path when the caller already has it."""
+    mode = world.tt.pattern_mode(pattern)
+    if mode is Mode.METRO:
+        return True
+    if mode is Mode.SUBURBAN_RAIL and world.water is not None:
+        return crosses_water(
+            path if path is not None else world.hop_paths(pattern)[hop], world.water
+        )
+    return False
+
+
 def world_view(world: World, cfg: LiveConfig) -> dict[str, Any]:
     """Static map data for the client: area, stations and route lines."""
     tt = world.tt
-    lines: dict[tuple[str, tuple[int, ...]], dict[str, Any]] = {}
+    kept: dict[tuple[str, tuple[int, ...]], tuple[int, int]] = {}
     for p in range(tt.n_patterns):
         stops = tuple(tt.pattern_stops(p))
         # Both directions of a line share one entry: keep the more detailed path (a direction
         # without a GTFS shape is drawn stop to stop).
         key = (tt.pat_route_name[p], tuple(sorted(stops)))
-        path = [[round(c, 6) for c in world.proj.to_latlon(q)] for q in world.pattern_path(p)]
-        if key not in lines or len(path) > len(lines[key]["path"]):
-            lines[key] = {
-                "route": tt.pat_route_name[p],
-                "mode": tt.pattern_mode(p).value,
-                "path": path,
-            }
+        n = len(world.pattern_path(p))
+        if key not in kept or n > kept[key][1]:
+            kept[key] = (p, n)
+    lines: list[dict[str, Any]] = []
+    for p, _ in kept.values():
+        hops = world.hop_paths(p)
+        flags = [hop_underground(world, p, i, path) for i, path in enumerate(hops)]
+        for flag, run in split_runs(hops, flags):
+            lines.append(
+                {
+                    "route": tt.pat_route_name[p],
+                    "mode": tt.pattern_mode(p).value,
+                    "path": [[round(c, 6) for c in world.proj.to_latlon(q)] for q in run],
+                    "underground": flag,
+                }
+            )
     return {
         "center": [world.proj.lat0, world.proj.lon0],
         "area": world.area.model_dump(),
@@ -1664,7 +1707,7 @@ def world_view(world: World, cfg: LiveConfig) -> dict[str, Any]:
             {"name": tt.node_name[n], "pos": [tt.node_lat[n], tt.node_lon[n]]}
             for n in range(tt.n_nodes)
         ],
-        "lines": list(lines.values()),
+        "lines": lines,
         "tiles": {"url": cfg.tile_url, "glyphs": cfg.glyphs_url},
         "time_scale": cfg.time_scale,
         "ping_every_s": cfg.ping_s,
