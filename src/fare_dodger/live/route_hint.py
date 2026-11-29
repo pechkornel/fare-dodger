@@ -142,13 +142,15 @@ def suggest(
     by_foot, by_transit = walk_arrival(best), transit_arrival(best)
     journey = result.journey(best.node) if by_transit is not None else None
     if journey is None or by_foot <= (by_transit or 0.0) or not journey.rides:
-        return _finish(pos, t, by_foot, best.letter, [_walk(pos, best.pos, int(t), int(by_foot))])
+        return _finish(
+            pos, t, by_foot, best.letter, [_walk(world, pos, best.pos, int(t), int(by_foot))]
+        )
 
     legs: list[HintLeg] = []
     cur, clock = pos, int(t)
     for leg, (start, end) in zip(journey.legs, leg_ends(world, journey), strict=True):
         if distance(cur, start) > MIN_WALK_M:
-            legs.append(_walk(cur, start, clock, leg.dep))
+            legs.append(_walk(world, cur, start, clock, leg.dep))
         if isinstance(leg, RideLeg):
             legs.append(
                 HintLeg(
@@ -166,16 +168,20 @@ def suggest(
                 )
             )
         else:
-            legs.append(_walk(start, end, leg.dep, leg.arr))
+            legs.append(_walk(world, start, end, leg.dep, leg.arr))
         cur, clock = end, leg.arr
     arrive = by_transit or float(clock)
     if distance(cur, best.pos) > MIN_WALK_M:
-        legs.append(_walk(cur, best.pos, clock, int(arrive)))
+        legs.append(_walk(world, cur, best.pos, clock, int(arrive)))
     return _finish(pos, t, arrive, best.letter, legs)
 
 
-def _walk(a: Point, b: Point, dep: int, arr: int) -> HintLeg:
-    return HintLeg("walk", (a, b), dep, arr)
+def _walk(world: World, a: Point, b: Point, dep: int, arr: int) -> HintLeg:
+    """A walking leg: along the streets when the world has them, else a straight line.
+    The path is thinned later with all the others (``ROUTE_MAX_POINTS``)."""
+    if world.streets is None:
+        return HintLeg("walk", (a, b), dep, arr)
+    return HintLeg("walk", (a, *world.streets.route(a, b), b), dep, arr)
 
 
 def _finish(origin: Point, t: float, arrive: float, spot: str, legs: list[HintLeg]) -> RouteHint:

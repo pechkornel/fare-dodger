@@ -334,3 +334,22 @@ def test_refused_player_keeps_the_old_hint(world: World, counter: Counter) -> No
     fresh = h.get("p", POS, late, TARGETS, None, None)
     assert fresh is not old
     assert counter.calls == 2
+
+
+def test_walk_leg_follows_the_streets(
+    timetable: Timetable, fixture_network_config: NetworkConfig
+) -> None:
+    from fare_dodger.live.streets import StreetGraph
+
+    w = World(timetable, fixture_network_config.area)
+    x, y = w.node_xy[NORTH]
+    # An L of streets: east first, then north. The straight line would cut the corner.
+    w.set_streets(StreetGraph([(x, y), (x + 200, y), (x + 200, y + 200)], [(0, 1), (1, 2)]))
+    spot = (x + 200, y + 200)
+    hint = suggest(w, CFG, (x, y), T0, [Target("A", NORTH, spot)])
+    assert hint is not None
+    assert [leg.kind for leg in hint.legs] == ["walk"]
+    path = hint.legs[0].path
+    assert path[0] == (x, y) and path[-1] == spot
+    assert (x + 200, y) in path
+    assert len(path) <= ROUTE_MAX_POINTS
