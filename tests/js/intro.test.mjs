@@ -30,6 +30,8 @@ test("banner text per side uses the block numbers", () => {
   assert.equal(h.line, "Scrub a wet tag within 15 s. Catch every Dodger.");
   const t = startBanner("dodger", { spots: [{}], to_win: 1, hold_s: 2, wet_s: 9 }, 1);
   assert.match(t.line, /Hold 2 s .* wet 9 s/);
+  assert.equal(t.title, "Tag 1 of 1 spot");
+  assert.equal(startBanner("hunter", { spots: [{}] }, 1).title, "Guard 1 spot");
 });
 
 const spots = [

@@ -3,8 +3,9 @@
 import { toonStyle } from "./toon-style.js";
 import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
-import { bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText,
+import { bankText, holdChanged, holdHint, normalizeMode, pingEvery,
   roundStarted, spotStyle, spreadPoints } from "./tags-core.js";
+import { flyPlan, startBanner } from "./intro-core.js";
 import { bestAction } from "./action-core.js";
 import { ALERT_MS, alertFor, nextAlert, pickAlert } from "./alerts-core.js";
 import { trackerModel } from "./tracker-core.js";
@@ -58,6 +59,8 @@ const keys = { up: false, down: false, left: false, right: false, sprint: false 
 const last = { money: null, tickets: null };
 // Camera: zoom eases towards cam.zoom, the tilt follows the zoom, and the centre follows you.
 const cam = { zoom: START_ZOOM, target: null };
+let cinematic = null;    // the plan-phase fly-over in progress ({ timer }), or null
+let flownRound = null;   // round whose fly-over has been played (or skipped)
 
 // Detail level: ?detail=low|high, else the menu's choice (remembered), else low on phones
 // and high elsewhere. The map and its 3D layer take it at creation, so the menu reloads.
@@ -226,8 +229,41 @@ function quitToMenu() {
   goToMenu();
 }
 
+// --- Tags: plan-phase fly-over (3.6) --------------------------------------------------------
+
+// Ends the fly-over at once: the camera goes back to following the player.
+function endFlyOver() {
+  if (!cinematic) return;
+  clearTimeout(cinematic.timer);
+  cinematic = null;
+  if (map) map.stop();
+}
+
+function flyStep(steps, i) {
+  if (!cinematic) return;
+  if (i >= steps.length) { endFlyOver(); return; }
+  const st = steps[i];
+  map.easeTo({ center: lngLat(st.center), zoom: st.zoom, bearing: st.bearing,
+    pitch: pitchForZoom(st.zoom), duration: st.ms, essential: true });
+  cinematic.timer = setTimeout(() => flyStep(steps, i + 1), st.ms);
+}
+
+// Once per round, on the first Tags plan snapshot: the board, spots A to D, then you.
+function startFlyOver(s, round) {
+  if (flownRound === round || !map || cinematic) return;
+  flownRound = round;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const planS = s.freeze_s || 0;
+  if (planS < 4 || !s.tags?.spots?.length || !s.player?.pos) return;
+  const steps = flyPlan(s.tags.spots, s.player.pos, planS, $("map").clientWidth);
+  if (!steps.length) return;
+  cinematic = { timer: null };
+  flyStep(steps, 0);
+}
+
 // Back to the menu: drop the connection and the saved place (the match is over for us).
 function goToMenu() {
+  endFlyOver();
   dropConnection();
   clearSession();
   for (const k of Object.keys(keys)) keys[k] = false;
@@ -318,6 +354,12 @@ function frame() {
     render(snapshot);
   }
   if (!map || dragging || rotating || pressed) return;
+  if (cinematic) {
+    // The fly-over drives the camera: no follow, no zoom easing, only the toy town switch.
+    $("map").classList.toggle("toy", map.getZoom() >= SWITCH_ZOOM);
+    cam.last = performance.now();
+    return;
+  }
   const z = map.getZoom();
   const now = performance.now();
   const dt = Math.min(0.1, (now - (cam.last || now)) / 1000);
@@ -915,6 +957,8 @@ function render(s) {
   renderTags(s, match.round);
   renderJail(s.jail);
   cam.target = s.player.pos;
+  if (s.mode === "tags" && s.plan) startFlyOver(s, match.round);
+  else endFlyOver();
   if (match.round_over && shownRound !== match.round) showResult(s, match);
   if (match.round_over && s.room && s.room.loading) {
     $("again").textContent = "Loading the next district…";
@@ -1605,6 +1649,7 @@ function sendKeys() {
 
 window.addEventListener("keydown", (ev) => {
   unlock();
+  endFlyOver();
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (ev.target instanceof HTMLInputElement) return; // typing a name or a code
   if (!$("menu").hidden || !$("lobby").hidden) return;
@@ -1644,7 +1689,7 @@ window.addEventListener("keydown", (ev) => {
   else if (ev.code === "KeyR") restart();
 });
 
-window.addEventListener("pointerdown", unlock);
+window.addEventListener("pointerdown", () => { unlock(); endFlyOver(); }, true);
 
 window.addEventListener("keyup", (ev) => {
   const dir = KEYMAP[ev.code];
@@ -1810,9 +1855,19 @@ function renderCountdown(s, m) {
     el.style.animation = "";
   }
   // Tags: a small top banner (the map stays visible to plan on); classic: the full overlay.
-  $("countdown-what").textContent = s.mode === "tags"
-    ? planText(m.round, ROLE_LABEL[m.role], world.name, s.tags)
-    : `Round ${m.round} · you are the ${ROLE_LABEL[m.role]} · ${world.name}`;
+  const what = $("countdown-what");
+  if (s.mode === "tags") {
+    const b = startBanner(m.role, s.tags, m.round);
+    const key = `${b.title}|${b.line}|${b.round}|${m.role}`;
+    if (what.dataset.key !== key) {
+      what.dataset.key = key;
+      what.innerHTML = `<small>Plan · round ${esc(b.round)} · ${esc(ROLE_LABEL[m.role])} · ` +
+        `${esc(world.name)}</small><b>${esc(b.title)}</b><span>${esc(b.line)}</span>`;
+    }
+  } else {
+    delete what.dataset.key;
+    what.textContent = `Round ${m.round} · you are the ${ROLE_LABEL[m.role]} · ${world.name}`;
+  }
 }
 
 // --- Tags: objective tracker (#tracker in the top bar) --------------------------------------

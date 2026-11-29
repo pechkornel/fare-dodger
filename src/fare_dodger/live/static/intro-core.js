@@ -21,13 +21,13 @@ export function startBanner(role, tags, round) {
   const wet = tags?.wet_s ?? 15;
   if (role === "hunter") {
     return {
-      title: `Guard ${n} spots`,
+      title: `Guard ${n} ${n === 1 ? "spot" : "spots"}`,
       line: `Scrub a wet tag within ${wet} s. Catch every Dodger.`,
       round,
     };
   }
   return {
-    title: `Tag ${tags?.to_win ?? 2} of ${n} spots`,
+    title: `Tag ${tags?.to_win ?? 2} of ${n} ${n === 1 ? "spot" : "spots"}`,
     line: `Hold ${hold} s on a spot, keep it wet ${wet} s. Stay away from the Bounty Hunters.`,
     round,
   };

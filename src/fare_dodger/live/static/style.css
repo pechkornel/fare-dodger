@@ -290,12 +290,18 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
   font-weight: 700; }
 
 /* --- Tags: plan banner, spot markers, status line and hint ----------------------------- */
-#countdown.plan { inset: 110px auto auto 50%; transform: translateX(-50%); background: none;
+#countdown.plan { inset: 152px auto auto 50%; transform: translateX(-50%); background: none;
   display: flex; flex-direction: column; align-items: center; place-content: unset; }
 #countdown.plan[hidden] { display: none; }
 #countdown.plan .number { font-size: 44px; -webkit-text-stroke: 3px var(--ink);
   text-shadow: 3px 3px 0 var(--ink); }
 #countdown.plan .what { margin-top: 4px; font-size: 14px; padding: 4px 12px; white-space: nowrap; }
+/* Plan banner text: a small head, the goal in bold, one line of rules. */
+#countdown.plan .what { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+#countdown.plan .what small { font-size: 11px; font-weight: 600; color: var(--muted); }
+#countdown.plan .what b { font-size: 16px; }
+#countdown.plan .what span { font-size: 13px; font-weight: 600; white-space: normal;
+  max-width: 460px; text-align: center; }
 #result-bank { margin: 6px 0; font-size: 20px; font-weight: 700; }
 #result-bank[hidden] { display: none; }
 #tag-line { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); z-index: 1000;
@@ -829,7 +835,10 @@ body.touch #countdown.plan { inset: calc(var(--strip-bottom) + 44px) auto auto c
 body.touch #countdown.plan .number { font-size: 40px; -webkit-text-stroke: 3px var(--ink);
   text-shadow: 3px 3px 0 var(--ink); }
 body.touch #countdown.plan .what { white-space: normal; text-align: left; font-size: 12px;
-  margin-top: 0; max-width: none; }
+  margin-top: 0; max-width: none; align-items: flex-start; }
+body.touch #countdown.plan .what small { display: none; }
+body.touch #countdown.plan .what b { font-size: 14px; }
+body.touch #countdown.plan .what span { font-size: 11px; text-align: left; }
 
 /* Banners fit 390 px. */
 body.touch #burst-text { font-size: 30px; padding: 56px 58px; max-width: calc(100vw - 24px); }
