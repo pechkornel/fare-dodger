@@ -1,4 +1,5 @@
-# Fare Dodger on a home server: `docker compose up -d` (the game on port 8001), plus
+# Fare Dodger on a home server: `docker compose up -d` (the game on 127.0.0.1:8001 by default;
+# set GAME_BIND=0.0.0.0 in .env for the LAN), plus
 # `docker compose --profile tunnel up -d` to publish it through a Cloudflare Tunnel.
 # Settings come from .env (see .env.example).
 name: fare-dodger
@@ -10,7 +11,7 @@ services:
     # Runs as your user so ./data stays yours (set PUID/PGID in .env; `id -u`, `id -g`).
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
-      - "${GAME_BIND:-0.0.0.0}:8001:8001"
+      - "${GAME_BIND:-127.0.0.1}:8001:8001"
     volumes:
       - ./data:/app/data
     environment:

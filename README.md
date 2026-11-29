@@ -174,10 +174,12 @@ user) with a Compose file: a `game` service on port **8001**, and an optional `t
 git clone https://github.com/pechkornel/fare-dodger.git && cd fare-dodger
 cp .env.example .env            # set PUID/PGID (`id -u`, `id -g`) and, for the tunnel, the token
 mkdir -p data                   # the feed, OpenStreetMap layers and built networks live here
-docker compose up -d --build    # the game on http://<server>:8001/
+docker compose up -d --build    # the game on http://127.0.0.1:8001/ (on the server)
 docker compose --profile tunnel up -d   # also start cloudflared
 docker compose logs -f game
 ```
+
+Set `GAME_BIND=0.0.0.0` in `.env` to play from other machines on your network.
 
 - **First start:** the game downloads the BKK feed (62 MB) and builds the first district.
   Then it downloads the other districts' OpenStreetMap streets, buildings, cafés and water in
@@ -195,8 +197,9 @@ docker compose logs -f game
   waits for it.
 - **Cloudflare Tunnel:** create a tunnel in Cloudflare Zero Trust (Networks > Tunnels), copy
   its token into `CLOUDFLARE_TUNNEL_TOKEN` in `.env`, and give it a public hostname pointing at
-  `http://game:8001`. WebSockets work through tunnels without extra settings. To reach the game
-  only through the tunnel, set `GAME_BIND=127.0.0.1`.
+  `http://game:8001`. WebSockets work through tunnels without extra settings. The game is
+  published on `127.0.0.1` only by default (`GAME_BIND`), so it is reached through the tunnel;
+  the tunnel does not need the host port.
 - **Safety caps** (environment variables in `.env`):
 
   | Variable | Default | What |
@@ -218,8 +221,8 @@ docker compose logs -f game
   the tunnel the default covers it, because cloudflared reaches the game from a private Docker
   address. Anything else that can reach the game from a private address (another container, or
   a machine on your local network) could send the header itself and dodge the per-address cap.
-  So keep `GAME_BIND=127.0.0.1`, which does not publish the game on your network, or narrow
-  `FARE_DODGER_TRUSTED_PROXIES` to the tunnel's own address.
+  So keep the default `GAME_BIND=127.0.0.1`, which does not publish the game on your network,
+  or, with `GAME_BIND=0.0.0.0`, narrow `FARE_DODGER_TRUSTED_PROXIES` to the tunnel's own address.
 - **Memory:** measured on the first start (Docker, cold network cache, feed and OSM layers
   already downloaded):
   - the Python process peaked at **859 MiB** while building the networks;
