@@ -1593,7 +1593,8 @@ class LiveGame:
         here = None
         trav = human.traveller
         out = me is not None and me.caught
-        if not over and not out and trav.ride is None and (at := board.spot_at(pos)) is not None:
+        free = trav.ride is None and trav.held_until is None and trav.brewing_until is None
+        if not over and not out and free and (at := board.spot_at(pos)) is not None:
             mine = at.holder == key
             action = None
             if dodger_side:

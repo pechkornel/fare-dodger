@@ -91,3 +91,15 @@ def test_hunter_view_is_the_same_with_and_without_a_tag_in_the_scrubbed_window(
             busy.step(real(seconds))
         plain.step(real(seconds))
         assert busy.snapshot("h")["tags"]["spots"] == plain.snapshot("h")["tags"]["spots"]
+
+
+# 3. here uses the same eligibility as the hold ------------------------------------------
+
+
+@pytest.mark.parametrize("field", ["held_until", "brewing_until"])
+def test_here_is_empty_while_held_or_brewing(world: World, field: str) -> None:
+    game = game_with(world, ["d"], ["h"])
+    game.humans["d"].traveller.pos = spot_a(game).pos
+    assert game.snapshot("d")["tags"]["here"] is not None
+    setattr(game.humans["d"].traveller, field, 1e9)
+    assert game.snapshot("d")["tags"]["here"] is None
