@@ -855,7 +855,7 @@ class LiveGame:
                     holders.append(Holder(f"b{k}", False, agent.pos, f"Hunter bot {k + 1}"))
         for ev in board.step(h / self.cfg.time_scale, holders):
             self._tag_event(ev)
-        if not board.won:
+        if not board.spots or not board.won:  # a district with no spots has nothing to win
             return False
         self.status = Status.TAGGED
         for pid in self.humans:
