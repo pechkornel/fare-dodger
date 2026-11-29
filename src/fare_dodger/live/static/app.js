@@ -5,6 +5,7 @@ import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
 import { arrowTarget, bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText,
   roundStarted, spotStyle, spreadPoints } from "./tags-core.js";
+import { bestAction } from "./action-core.js";
 import { ALERT_MS, alertFor, nextAlert, pickAlert } from "./alerts-core.js";
 import { trackerModel } from "./tracker-core.js";
 
@@ -101,6 +102,8 @@ async function applyPointer() {
   if (coarse.matches) {
     touchLoading ??= import("./touch.js").then((m) => {
       touch = m.initTouch(touchContext);
+      touch.padBottom($("action-btn"));
+      touch.onRelease(() => { actionPointer = null; setHold(false); });
     });
     await touchLoading;
     if (coarse.matches) touch.enable();
@@ -888,6 +891,7 @@ function render(s) {
   renderTimer(s, match);
   renderCountdown(s, match);
   renderToggle(s);
+  renderAction(s);
   drawMinimap(s);
   renderPingArrow(s);
   renderParcels(s);
@@ -1031,7 +1035,8 @@ function renderTags(s, round) {
   // The spot went away under a held key: let go (the server stopped it as well).
   if (holdChanged(prevHere, tags.here, holding)) setHold(false);
   prevHere = tags.here;
-  const hint = s.status === "running"
+  // The action button says the same as the hint, so the hint only shows without it.
+  const hint = s.status === "running" && !currentAction
     ? holdHint(tags, s.role, document.body.classList.contains("touch")) : null;
   $("tag-hint").hidden = !hint;
   if (hint) $("tag-hint").textContent = hint;
@@ -1229,11 +1234,13 @@ function renderHud(s) {
       `${mmss(world.coffee_boost_s / world.time_scale)}.</div>`
     : "");
   // The touch buttons for T and C: the same conditions as the chips below.
+  // In Tags the action button replaces the ticket and hold buttons (the coffee one stays).
+  const tagsNow = s.mode === "tags" && !!s.tags;
   touch?.context({
-    ticket: s.stop && s.wallet && s.status === "running" ? world.ticket_price_ft : null,
+    ticket: !tagsNow && s.stop && s.wallet && s.status === "running" ? world.ticket_price_ft : null,
     coffee: coffee.cafe && coffee.brewing_s == null && s.status === "running"
       ? world.coffee_price_ft : null,
-    tag: s.tags?.here ?? null,  // the hold button (touch.js, task 12)
+    tag: tagsNow ? null : s.tags?.here ?? null,  // the hold button (touch.js, task 12)
   });
   shownDepartures = s.stop ? s.stop.departures : [];
   if (!s.stop) { $("stop").innerHTML = cafe; return; }
@@ -1486,6 +1493,11 @@ window.addEventListener("keydown", (ev) => {
     return;
   }
   if (ev.code === "Enter" || ev.code === "NumpadEnter") { ev.preventDefault(); nextRound(); }
+  else if (ev.code === "Space" && tagsMode) {
+    ev.preventDefault();
+    spaceHeld = true;
+    pressAction();
+  }
   else if (ev.code === "KeyE" || ev.code === "Space") {
     ev.preventDefault(); send({ type: "use" });
   }
@@ -1510,11 +1522,14 @@ window.addEventListener("keyup", (ev) => {
   const dir = KEYMAP[ev.code];
   if (dir && keys[dir]) { keys[dir] = false; sendKeys(); }
   if (ev.code === "KeyQ") setHold(false);
+  if (ev.code === "Space" && spaceHeld) { spaceHeld = false; setHold(false); }
 });
 
 window.addEventListener("blur", () => {
   for (const k of Object.keys(keys)) keys[k] = false;
   sendKeys();
+  actionPointer = null;
+  spaceHeld = false;
   setHold(false);
 });
 
@@ -1759,10 +1774,65 @@ function clearAlerts() {
   $("alert").hidden = true;
 }
 
+// --- Tags: the context action button (#action-btn) ---------------------------------------------
+
+let currentAction = null;   // bestAction() of the last snapshot, or null
+let actionPointer = null;   // the pointer holding the button
+let spaceHeld = false;      // Space is down in Tags
+
+function renderAction(s) {
+  const btn = $("action-btn");
+  const on = s.mode === "tags" && !!s.tags;
+  const a = on ? bestAction(s, { holding, touch: document.body.classList.contains("touch"),
+    ticketPrice: world.ticket_price_ft }) : null;
+  currentAction = a;
+  btn.hidden = !a;
+  if (!a) return;
+  btn.className = `${a.kind}${a.hold ? " hold" : ""}${holding && a.hold ? " held" : ""}`;
+  $("action-title").textContent = a.label;
+  $("action-detail").textContent = a.detail;
+  $("action-detail").hidden = !a.detail;
+  const here = s.tags.here;
+  btn.style.setProperty("--p", String(a.hold && here ? Math.round((here.progress ?? 0) * 100) : 0));
+}
+
+// Press: a hold starts, anything else is sent once.
+function pressAction() {
+  const a = currentAction;
+  if (!a) return;
+  if (a.hold) setHold(true);
+  else if (a.msg) send(a.msg);
+}
+
+{
+  const btn = $("action-btn");
+  btn.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();   // no focus: Space would click the button a second time
+    unlock();
+    const a = currentAction;
+    if (!a || !a.hold || actionPointer !== null) return;
+    actionPointer = ev.pointerId;
+    btn.setPointerCapture(ev.pointerId);
+    pressAction();
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    btn.addEventListener(type, (ev) => {
+      if (ev.pointerId !== actionPointer) return;
+      actionPointer = null;
+      setHold(false);
+    });
+  }
+  btn.addEventListener("click", () => {
+    if (currentAction && !currentAction.hold) pressAction();
+  });
+  btn.addEventListener("contextmenu", (ev) => ev.preventDefault());
+}
+
 // --- get on / get off switch (blue: riding or getting on, red: getting off) ----------------
 
 function renderToggle(s) {
   const el = $("ride-toggle");
+  if (s.mode === "tags" && s.tags) { el.hidden = true; return; }   // #action-btn does this
   let state = null;
   let title = "";
   let detail = "";

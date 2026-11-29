@@ -361,7 +361,7 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
 
 body.in-menu #hud, body.in-menu #help, body.in-menu #topbar, body.in-menu #minimap,
 body.in-menu #ride-toggle, body.in-menu .edge-arrow, body.in-menu #feed,
-body.in-menu #alert,
+body.in-menu #action-btn, body.in-menu #alert,
 body.in-menu #follow { display: none !important; }
 
 /* --- Tags: objective tracker (second row of the top bar) ------------------------------- */
@@ -425,6 +425,33 @@ body.touch.has-tracker #hud { top: calc(var(--sat) + 172px); }
 #alert.info { background: var(--paper); }
 @keyframes alertpop { 0% { transform: translateX(-50%) scale(0.8); opacity: 0; }
   100% { transform: translateX(-50%) scale(1); opacity: 1; } }
+
+/* --- Tags: context action button -------------------------------------------------------- */
+#action-btn { position: absolute; right: 16px; bottom: 24px; z-index: 1100; display: flex;
+  align-items: center; gap: 12px; padding: 12px 18px; border: 3px solid var(--ink);
+  border-radius: 20px; background: var(--paper); box-shadow: var(--shadow); font: inherit;
+  cursor: pointer; text-align: left; min-width: 230px; --p: 0; overflow: hidden;
+  user-select: none; -webkit-user-select: none; touch-action: none;
+  -webkit-tap-highlight-color: transparent; }
+#action-btn[hidden] { display: none; }
+#action-btn:active, #action-btn.held { transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 var(--ink); }
+#action-btn .ring { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p) * 1%);
+  background: rgba(43, 33, 24, 0.18); pointer-events: none; }
+#action-btn .label, #action-btn kbd { position: relative; }
+#action-btn .label { display: flex; flex-direction: column; line-height: 1.2; flex: 1; }
+#action-btn .label b { font-size: 19px; }
+#action-btn .label small { font-size: 12px; color: var(--muted); font-weight: 600; }
+#action-btn .label small[hidden] { display: none; }
+#action-btn kbd { font: inherit; font-size: 12px; font-weight: 700; padding: 2px 8px;
+  border: 2px solid var(--ink); border-radius: 8px; background: #fff; }
+#action-btn.tag, #action-btn.scrub { background: #ffd84a; }
+#action-btn.scrub { background: #8ccbff; }
+#action-btn.board, #action-btn.cancel { background: #d0ebff; }
+#action-btn.ticket { background: #fff3bf; }
+#action-btn.get_off { background: #ffd8d8; }
+#action-btn.stay_on { background: #d3f9d8; }
+body.touch #action-btn kbd { display: none; }
 
 /* --- main menu ---------------------------------------------------------------------- */
 #menu { position: absolute; inset: 0; z-index: 3000; display: grid; place-items: center;
@@ -734,6 +761,15 @@ body.touch #ride-toggle.off-req .knob { left: 1px; }
 body.touch #ride-toggle .label { align-items: center; text-align: center; }
 body.touch #ride-toggle .label b { font-size: 14px; letter-spacing: 0; white-space: nowrap; }
 body.touch #ride-toggle .label small { display: none; }
+
+body.touch #action-btn {
+  right: calc(12px + var(--sar)); bottom: calc(20px + var(--sab)); width: 124px; height: 76px;
+  min-width: 0; padding: 6px 8px; border-radius: 18px; justify-content: center;
+  text-align: center; touch-action: none;
+}
+body.touch #action-btn .label { align-items: center; flex: 0 1 auto; }
+body.touch #action-btn .label b { font-size: 16px; line-height: 1.1; text-wrap: balance; }
+body.touch #action-btn .label small { font-size: 11px; }
 
 /* Minimap: 112 px under the strip, tap to grow to 200, tap again to fold to an icon. */
 body.touch #minimap { right: calc(12px + var(--sar)); top: calc(var(--strip-bottom) + 8px);
