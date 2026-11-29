@@ -85,16 +85,16 @@ mode = "classic"
 # tags_to_win = 2             # dried tags that win the round for the Dodgers
 # tag_station_m = 500.0       # a spot is at most this far from a boarding station
 # tag_min_gap_m = 600.0       # wanted distance between spots
-# tag_radius_m = 25.0         # stand this close to tag or scrub
+# tag_radius_m = 30.0         # stand this close to tag or scrub
 # tag_hold_real_s = 3.0       # real seconds holding still to tag
 # tag_wet_real_s = 15.0       # real seconds a tag stays wet before it dries
 # tag_scrub_real_s = 3.0      # real seconds holding still to scrub
 # tag_scrubbed_real_s = 5.0   # "scrubbed" label time (display only)
-# tag_round_real_s = 150.0    # round length in real seconds
+# tag_round_real_s = 170.0    # round length in real seconds
 # tag_plan_real_s = 8.0       # plan phase before the round (replaces freeze_s)
 # tag_start_gap_min = 4       # hunters start at least this many minutes from the Dodgers
-# tag_hunter_extra = 2        # hunters = Dodgers + 2
-# tag_ping_every_s = 180      # hunters learn the Dodgers' positions this often (timetable s)
+# tag_hunter_extra = 0        # hunters = Dodgers + 0
+# tag_ping_every_s = 360      # hunters learn the Dodgers' positions this often (timetable s)
 # tag_guard_m = 80.0          # bot hunters guard a spot from this far away
 # tag_win_ft = 1500           # round pay for the winning team
 # tag_loss_ft = 900           # round pay after a first loss in a row

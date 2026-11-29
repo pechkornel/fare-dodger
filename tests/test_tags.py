@@ -36,9 +36,9 @@ def test_classic_config_is_unchanged() -> None:
 def test_tags_config_properties() -> None:
     cfg = LiveConfig(mode="tags")
     assert cfg.tags_mode
-    assert cfg.end_seconds == cfg.start_seconds + 1350
-    assert cfg.n_hunters == 3 and cfg.extra_hunters == 2
-    assert cfg.ping_s == 180 and cfg.start_freeze_s == 8.0 and cfg.start_gap_min == 4
+    assert cfg.end_seconds == cfg.start_seconds + 1530
+    assert cfg.n_hunters == 1 and cfg.extra_hunters == 0
+    assert cfg.ping_s == 360 and cfg.start_freeze_s == 8.0 and cfg.start_gap_min == 4
 
 
 def test_tag_settings_are_validated() -> None:
@@ -83,9 +83,9 @@ def kinds(events: list[TagEvent]) -> list[str]:
 def test_spot_at_finds_nearest_within_radius() -> None:
     b = board()
     assert b.spot_at((10.0, 0.0)) is b.spot("A")
-    assert b.spot_at((1000.0, 24.0)) is b.spot("B")
+    assert b.spot_at((1000.0, 29.0)) is b.spot("B")
     assert b.spot_at((500.0, 0.0)) is None
-    assert b.spot_at((0.0, 30.0)) is None
+    assert b.spot_at((0.0, 31.0)) is None
 
 
 def test_open_to_tagging_and_progress() -> None:

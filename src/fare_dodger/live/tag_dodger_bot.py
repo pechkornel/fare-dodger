@@ -41,7 +41,7 @@ GUARD_RADIUS_M = 250.0
 JITTER_S = 60.0
 #: Chance of heading for a decoy spot first, and when the bot gives the decoy up: within this
 #: distance of it (m), after this long (timetable s), or right after its own ping.
-FEINT_PROB = 0.5
+FEINT_PROB = 0.0
 FEINT_SWITCH_M = 700.0
 FEINT_MAX_S = 120.0
 #: The bot stops and holds within this share of ``tag_radius_m`` of the spot.
