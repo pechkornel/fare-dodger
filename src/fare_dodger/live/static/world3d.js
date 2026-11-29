@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Batcher, PROPS, cellOf, fromArrays, makeBuilding, pointInRing } from "./houses.js";
+import { TreeMask, treeSpot } from "./tree-mask.js";
 
 /** Zoom at which the map switches between the flat view and the toy town. */
 export const SWITCH_ZOOM = 15.5;
@@ -1033,17 +1034,71 @@ export class ToyTown {
     }
     // Nearest last, as the builder pops from the end.
     this.queue.sort((a, b) => b.at.distanceTo(this.focus) - a.at.distanceTo(this.focus));
-    for (const layer of ["park", "landcover"]) {
-      for (const f of this.map.querySourceFeatures("omt", { sourceLayer: layer })) {
-        const cls = f.properties.class;
-        if (layer === "landcover" && cls !== "wood" && cls !== "grass") continue;
-        const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates]
-          : f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [];
-        for (const poly of polys) {
-          if (this.near(poly[0][0])) this.plantTrees(poly, cls === "grass" ? 0.35 : 0.85);
+    const parks = [];
+    if (this.treeCount < this.limits.maxTrees) {
+      for (const layer of ["park", "landcover"]) {
+        for (const f of this.map.querySourceFeatures("omt", { sourceLayer: layer })) {
+          const cls = f.properties.class;
+          if (layer === "landcover" && cls !== "wood" && cls !== "grass") continue;
+          const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates]
+            : f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [];
+          for (const poly of polys) {
+            if (this.near(poly[0][0])) parks.push({ poly, density: cls === "grass" ? 0.35 : 0.85 });
+          }
         }
       }
     }
+    if (!parks.length) return;
+    const mask = this.treeMask(parks);
+    for (const { poly, density } of parks) this.plantTrees(poly, density, mask);
+  }
+
+  // Water, roads, rail and houses from the loaded tiles that meet the parks' bounding box.
+  treeMask(parks) {
+    const mask = new TreeMask();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const { poly } of parks) {
+      for (const [lon, lat] of poly[0]) {
+        const v = this.local(lat, lon);
+        x0 = Math.min(x0, v.x); y0 = Math.min(y0, v.y); x1 = Math.max(x1, v.x); y1 = Math.max(y1, v.y);
+      }
+    }
+    const toLocal = (ring) => ring.map(([lon, lat]) => this.local(lat, lon));
+    const meets = (pts) => {
+      let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
+      for (const v of pts) {
+        a0 = Math.min(a0, v.x); b0 = Math.min(b0, v.y); a1 = Math.max(a1, v.x); b1 = Math.max(b1, v.y);
+      }
+      return a1 >= x0 && a0 <= x1 && b1 >= y0 && b0 <= y1;
+    };
+    const areas = (f) => (f.geometry.type === "Polygon" ? [f.geometry.coordinates]
+      : f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : []);
+    const addAreas = (f) => {
+      for (const poly of areas(f)) {
+        const rings = poly.map(toLocal);
+        if (meets(rings[0])) mask.addArea(rings);
+      }
+    };
+    for (const f of this.map.querySourceFeatures("omt", { sourceLayer: "water" })) {
+      if (f.properties.brunnel === "tunnel") continue;
+      addAreas(f);
+    }
+    for (const f of this.map.querySourceFeatures("omt", { sourceLayer: "building" })) {
+      const p = f.properties;
+      if (p.hide_3d || (p.render_min_height || 0) > 0) continue;
+      addAreas(f);
+    }
+    for (const f of this.map.querySourceFeatures("omt", { sourceLayer: "transportation" })) {
+      const p = f.properties;
+      if (p.brunnel === "tunnel" || p.class === "ferry") continue;
+      const lines = f.geometry.type === "LineString" ? [f.geometry.coordinates]
+        : f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [];
+      for (const line of lines) {
+        const pts = toLocal(line);
+        if (meets(pts)) mask.addLine(pts, p.class);
+      }
+    }
+    return mask;
   }
 
   // The instanced trees of square (ci, cj), made when the first tree is planted there.
@@ -1059,7 +1114,7 @@ export class ToyTown {
     return mesh;
   }
 
-  plantTrees(poly, density) {
+  plantTrees(poly, density, mask) {
     if (this.treeCount >= this.limits.maxTrees) return;
     const spacing = this.limits.treeSpacing;
     const ring = poly[0].map(([lon, lat]) => this.local(lat, lon));
@@ -1081,8 +1136,10 @@ export class ToyTown {
         if (h > density) continue;
         const x = (i + 0.2 + 0.6 * hash(h * 13 + 1)) * spacing;
         const y = (j + 0.2 + 0.6 * hash(h * 17 + 2)) * spacing;
-        if (!pointInRing(x, y, ring) || holes.some((hole) => pointInRing(x, y, hole))) continue;
+        const spot = treeSpot(x, y, ring, holes, mask);
+        if (spot === "outside") continue;   // another tile's piece of the park may hold it
         this.seen.add(key);
+        if (spot === "blocked") continue;
         const s = 1.1 + 0.5 * hash(h * 23 + 3);
         q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), hash(h * 29) * Math.PI);
         m.compose(new THREE.Vector3(x, y, 0), q, new THREE.Vector3(s, s, s));
