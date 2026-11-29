@@ -1,5 +1,7 @@
 // Pure touch logic with no browser imports, so Node can test it (tests/js/). touch.js uses it.
 
+import { holdChanged } from "./tags-core.js";
+
 // Joystick: the base is 120 px, so the radius is 60. Inside DEAD of it nothing moves.
 // Hysteresis: a direction sticks until the thumb is STICKY degrees past the sector edge,
 // and the dead zone is left at DEAD but only re-entered at DEAD_BACK.
@@ -35,4 +37,29 @@ export function stickSector(dx, dy, current) {
 // Pure: is this pointerup a tap? The finger moved at most TAP_SLOP and the sheet did not scroll.
 export function isTap(dx, dy, scrolled) {
   return Math.hypot(dx, dy) <= TAP_SLOP && !scrolled;
+}
+
+// Pure: the Tags hold button. `tag` is snapshot tags.here ({spot, action, progress}) or null.
+// It shows at a spot, and also while held (so a finger never loses its button mid hold).
+// `progress` is the ring fill, 0..100.
+export function holdButton(tag, held) {
+  if (!tag) return { visible: !!held, icon: "\u{1F58C}", label: "Hold", text: "Hold", progress: 0 };
+  const scrub = tag.action === "scrub";
+  const pct = Math.round(Math.max(0, Math.min(1, tag.progress ?? 0)) * 100);
+  const label = `${scrub ? "Scrub" : "Tag"} ${tag.spot}`;
+  return {
+    visible: true,
+    icon: scrub ? "\u{1F9FD}" : "\u{1F58C}",
+    label,
+    // The small caption: the percentage while the hold runs, else the label.
+    text: pct > 0 ? `${pct}%` : label,
+    progress: pct,
+  };
+}
+
+// Pure: one snapshot's worth of hold logic. `release` is true when a held button must let go
+// (the spot went away or changed); `button` is what to draw (after the release).
+export function holdStep(prevTag, tag, held) {
+  const release = holdChanged(prevTag, tag, held);
+  return { release, button: holdButton(tag, held && !release) };
 }

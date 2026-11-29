@@ -34,6 +34,28 @@ from fare_dodger.timeutil import format_hms, parse_hms
 TARGET = 0.45
 #: A Dodger standing still should escape at most this share.
 STILL_MAX = 0.10
+#: Tags: the Dodgers should win this share of rounds, and a Dodger standing still never
+#: tags, so any win by it is a rules bug and weighs ten times its rate in the score.
+TAGS_TARGET = 0.50
+TAGS_STILL_MAX = 0.0
+TAGS_STILL_WEIGHT = 10.0
+#: Variants file per mode (relative to the repository root, like the other config paths).
+VARIANTS_FILES = {
+    "classic": Path("configs/balance.toml"),
+    "tags": Path("configs/balance-tags.toml"),
+}
+
+
+def default_variants(mode: str, given: Path | None = None) -> Path:
+    """The variants file to read: ``given`` if set, else the mode's default."""
+    return given if given is not None else VARIANTS_FILES[mode]
+
+
+def targets(mode: str) -> tuple[float, float]:
+    """``(target, still_max)`` of a mode."""
+    return (TAGS_TARGET, TAGS_STILL_MAX) if mode == "tags" else (TARGET, STILL_MAX)
+
+
 #: Rounds starting before this hour or from ``NIGHT_FROM`` on count as night rounds.
 NIGHT_UNTIL, NIGHT_FROM = 5, 21
 #: Simulation step (timetable seconds).
@@ -142,6 +164,13 @@ class Outcome:
     caught_min: float | None
     rides: int
     fines: int
+    #: ``classic`` or ``tags``. In Tags, ``escaped`` means the Dodger side won (``TAGGED``).
+    mode: str = "classic"
+    #: Tags: tags the Dodger finished, and tags that dried (both zero in classic).
+    tags_done: int = 0
+    dried: int = 0
+    #: Timetable minutes the round lasted (set in Tags; classic leaves it empty).
+    ended_min: float | None = None
 
 
 def play_round(world: World, cfg: LiveConfig, variant: str, dodger: str, rnd: Round) -> Outcome:
@@ -152,7 +181,13 @@ def play_round(world: World, cfg: LiveConfig, variant: str, dodger: str, rnd: Ro
     while game.status is Status.RUNNING:
         game.step(STEP_S)
     r = game.runners[0]
-    how = "escaped" if not r.caught else "same vehicle" if r.route else "on foot"
+    tags = cfg.tags_mode
+    if tags and game.status is Status.TAGGED:
+        how = "tagged"
+    elif tags and game.status is Status.TIME_UP:
+        how = "time up"
+    else:
+        how = "escaped" if not r.caught else "same vehicle" if r.route else "on foot"
     return Outcome(
         variant,
         dodger,
@@ -160,11 +195,15 @@ def play_round(world: World, cfg: LiveConfig, variant: str, dodger: str, rnd: Ro
         rnd.seed,
         rnd.start,
         rnd.night,
-        not r.caught,
+        game.status is Status.TAGGED if tags else not r.caught,
         how,
         round((game.t - cfg.start_seconds) / 60, 2) if r.caught else None,
         r.traveller.rides,
         r.traveller.fines,
+        cfg.mode,
+        r.tags_done if tags else 0,
+        game.tags.dried if game.tags is not None else 0,
+        round((game.t - cfg.start_seconds) / 60, 2) if tags else None,
     )
 
 
@@ -183,6 +222,10 @@ def play_batch(
                 rules = Variant(v.name, {**w.rules, **v.overrides}).apply(cfg)
                 out.append(play_round(w, rules, v.name, dodger, r))
     return out
+
+
+def _rate_or_zero(outcomes: list[Outcome]) -> float:
+    return _rate(outcomes) if outcomes else 0.0
 
 
 def _rate(outcomes: list[Outcome]) -> float:
@@ -213,6 +256,7 @@ class Summary:
     fines: float
     by_district: dict[int, float]
     score: float
+    mode: str = "classic"
 
 
 def summarise(outcomes: list[Outcome], variants: list[Variant]) -> list[Summary]:
@@ -223,12 +267,17 @@ def summarise(outcomes: list[Outcome], variants: list[Variant]) -> list[Summary]
         still = [o for o in outcomes if o.variant == v.name and o.dodger == "still"]
         if not bot:
             continue
+        mode = "tags" if all(o.mode == "tags" for o in bot) else "classic"
+        target, _ = targets(mode)
         escaped = _rate(bot)
         day = _rate([o for o in bot if not o.night])
         night = _rate([o for o in bot if o.night])
         still_rate = _rate(still)
         gap = abs(day - night) if not (math.isnan(day) or math.isnan(night)) else 0.0
-        score = abs(escaped - TARGET) + 0.5 * gap + max(0.0, still_rate - STILL_MAX)
+        if mode == "tags":
+            score = abs(escaped - target) + 0.5 * gap + TAGS_STILL_WEIGHT * _rate_or_zero(still)
+        else:
+            score = abs(escaped - target) + 0.5 * gap + max(0.0, still_rate - STILL_MAX)
         catches = [o.caught_min for o in bot if o.caught_min is not None]
         out.append(
             Summary(
@@ -247,6 +296,7 @@ def summarise(outcomes: list[Outcome], variants: list[Variant]) -> list[Summary]
                     for d in sorted({o.district for o in bot})
                 },
                 score,
+                mode,
             )
         )
     return sorted(out, key=lambda s: s.score)
@@ -261,10 +311,21 @@ def report(
 ) -> str:
     """A markdown report: the ranking, then the escape rate per district."""
     overrides = {v.name: v.overrides for v in variants}
+    if summaries and summaries[0].mode == "tags":
+        head = (
+            f"Tags: the bot Dodger should win (tag enough spots) in {_pct(TAGS_TARGET)} of "
+            "rounds; a Dodger standing still must never win. "
+            f"Score = |won - target| + 0.5 x |day - night| + {TAGS_STILL_WEIGHT:g} x "
+            "standing-still win rate (lower is better)."
+        )
+    else:
+        head = (
+            f"Bot Dodger escape target {_pct(TARGET)}; standing still at most "
+            f"{_pct(STILL_MAX)}. Score = |escaped - target| + 0.5 x |day - night| + "
+            "standing-still excess (lower is better)."
+        )
     lines = [
-        f"Bot Dodger escape target {_pct(TARGET)}; standing still at most {_pct(STILL_MAX)}. "
-        "Score = |escaped - target| + 0.5 x |day - night| + standing-still excess "
-        "(lower is better).",
+        head,
         "",
         "| # | variant | escaped (95% CI) | day | night | still | catch min | rides | fines "
         "| score |",
@@ -318,6 +379,10 @@ def read_outcomes(path: Path) -> list[Outcome]:
                 float(row["caught_min"]) if row["caught_min"] else None,
                 int(row["rides"]),
                 int(row["fines"]),
+                row.get("mode") or "classic",
+                int(row.get("tags_done") or 0),
+                int(row.get("dried") or 0),
+                float(row["ended_min"]) if row.get("ended_min") else None,
             )
             for row in csv.DictReader(f)
         ]
@@ -332,9 +397,17 @@ MAX_MATCH_ROUNDS = 60
 def round_minutes(outcomes: list[Outcome], cfg: LiveConfig) -> list[float]:
     """How long each bot Dodger round took in real minutes (a caught Dodger ends it early),
     with the countdown and the break."""
+    overhead = (cfg.tag_plan_real_s + 8.0) if cfg.tags_mode else ROUND_OVERHEAD_S
     return [
-        (o.caught_min if o.caught_min is not None else cfg.duration_minutes) / cfg.time_scale
-        + ROUND_OVERHEAD_S / 60
+        (
+            o.ended_min
+            if o.ended_min is not None
+            else o.caught_min
+            if o.caught_min is not None
+            else cfg.duration_minutes
+        )
+        / cfg.time_scale
+        + overhead / 60
         for o in outcomes
         if o.dodger == "bot"
     ]
@@ -399,9 +472,10 @@ def simulate_matches(
     )
 
 
-def _balanced(escaped: float, still: float, tolerance: float) -> bool:
+def _balanced(escaped: float, still: float, tolerance: float, mode: str = "classic") -> bool:
     """Near the target, and standing still loses (or wasn't tried)."""
-    return abs(escaped - TARGET) <= tolerance and not still > STILL_MAX
+    target, still_max = targets(mode)
+    return abs(escaped - target) <= tolerance and not still > still_max
 
 
 def lengths_report(
@@ -427,18 +501,19 @@ def lengths_report(
     lines = [
         "## Rounds",
         "",
-        f"Bot Dodger escape target {_pct(TARGET)}; balanced: within {_pct(tolerance)} of it.",
+        f"Bot Dodger {'win' if cfg.tags_mode else 'escape'} target "
+        f"{_pct(targets(cfg.mode)[0])}; balanced: within {_pct(tolerance)} of it.",
         "",
         "| variant | round (timetable min) | escaped | still | real min per round | balanced |",
         "|---|---|---|---|---|---|",
     ]
     for v, vcfg, escaped, still_rate, minutes in rows:
-        ok = "yes" if _balanced(escaped, still_rate, tolerance) else ""
+        ok = "yes" if _balanced(escaped, still_rate, tolerance, cfg.mode) else ""
         lines.append(
             f"| {v.name} | {vcfg.duration_minutes} | {_pct(escaped)} | {_pct(still_rate)} "
             f"| {statistics.fmean(minutes):.1f} | {ok} |"
         )
-    balanced = [r for r in rows if _balanced(r[2], r[3], tolerance)]
+    balanced = [r for r in rows if _balanced(r[2], r[3], tolerance, r[1].mode)]
     lines += [
         "",
         "## Matches",

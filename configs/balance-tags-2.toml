@@ -1,0 +1,39 @@
+# Spree 2 for Tags: combinations of the levers (task 9).
+[base]
+mode = "tags"
+
+[[variant]]
+name = "extra0"
+tag_hunter_extra = 0
+
+[[variant]]
+name = "extra0 ping360"
+tag_hunter_extra = 0
+tag_ping_every_s = 360
+
+[[variant]]
+name = "extra0 ping360 round170"
+tag_hunter_extra = 0
+tag_ping_every_s = 360
+tag_round_real_s = 170.0
+
+[[variant]]
+name = "extra1 ping360 round170 guard40"
+tag_hunter_extra = 1
+tag_ping_every_s = 360
+tag_round_real_s = 170.0
+tag_guard_m = 40.0
+
+[[variant]]
+name = "extra1 ping360 round170 gap900"
+tag_hunter_extra = 1
+tag_ping_every_s = 360
+tag_round_real_s = 170.0
+tag_min_gap_m = 900.0
+
+[[variant]]
+name = "extra0 ping360 round170 radius30"
+tag_hunter_extra = 0
+tag_ping_every_s = 360
+tag_round_real_s = 170.0
+tag_radius_m = 30.0

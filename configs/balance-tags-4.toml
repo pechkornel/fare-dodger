@@ -1,0 +1,35 @@
+# Spree 4 for Tags (task 9): informational. These change numbers the owner fixed or the
+# allowed range, to show what would be needed to reach 50%. Not applied.
+[base]
+mode = "tags"
+tag_hunter_extra = 0
+tag_ping_every_s = 360
+tag_round_real_s = 170.0
+tag_radius_m = 30.0
+
+[[variant]]
+name = "round240"
+tag_round_real_s = 240.0
+
+[[variant]]
+name = "round300"
+tag_round_real_s = 300.0
+
+[[variant]]
+name = "to_win1"
+tags_to_win = 1
+
+[[variant]]
+name = "to_win1 extra1 ping180"
+tags_to_win = 1
+tag_hunter_extra = 1
+tag_ping_every_s = 180
+
+[[variant]]
+name = "spots3 round240"
+tag_spots = 3
+tag_round_real_s = 240.0
+
+[[variant]]
+name = "start_gap2"
+tag_start_gap_min = 2

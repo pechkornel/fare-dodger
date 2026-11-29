@@ -139,6 +139,16 @@ phone, or a tablet without a mouse, gets the touch layout and desktop looks as b
 - **Slow phone?** `?detail=low` (the default on phones) or `?detail=high` in the address,
   or the Detail row in the menu. `?fps=1` shows the frame rate.
 
+#### Tags mode
+
+Tags is the default mode. Four spots (A to D) lie close together on the map. A Dodger on foot
+holds still near a spot (hold key `Q`, or the Hold button on a phone) for 3 seconds to tag it.
+A tag stays wet for 15 seconds, and hunters can scrub it by holding still there. Two dry tags
+win the round for the Dodgers. The hunters win by catching everyone or when the 2:30 round
+clock runs out. To play the old catch-or-escape game, pick **Classic** in the Mode row of the
+menu, or set `mode = "classic"` in `configs/live.toml` for the server default
+([ADR 0021](docs/decisions/0021-tags-mode.md)).
+
 #### Balance sprees
 
 After changing a rule, measure it:
@@ -146,6 +156,7 @@ After changing a rule, measure it:
 ```sh
 uv run fare-dodger balance            # every variant in configs/balance.toml
 uv run fare-dodger balance --rounds 200 --district "Inner Pest" --only "ping_every_s=240"
+uv run fare-dodger balance --mode tags   # Tags variants, configs/balance-tags.toml
 ```
 
 Each variant in [`configs/balance.toml`](configs/balance.toml) changes rules from

@@ -2,13 +2,16 @@
 
 The server owns the game state. A player opens ``/ws`` and sends one of::
 
-    {"type": "create", "size": 1 | 2 | 3, "rounds": 3 | 6, "name": str}  # 1v1, 2v2 or 3v3
+    {"type": "create", "size": 1 | 2 | 3, "rounds": 3 | 6, "name": str,
+     "mode": "classic" | "tags"}                         # 1v1, 2v2 or 3v3
     {"type": "join", "code": str, "name": str}           # an open room, by its code
-    {"type": "solo", "role": "dodger" | "hunter" | null, "rounds": 3 | 6}  # started at once
+    {"type": "solo", "role": "dodger" | "hunter" | null, "rounds": 3 | 6,
+     "mode": "classic" | "tags"}                         # started at once
     {"type": "resume", "code": str, "token": str}        # take your place back (see below)
     {"type": "leave", "code": str, "token": str}         # give a held seat up from a new socket
 
-``rounds`` is the match length: best of 3 (quick) or best of 6 (long; the default).
+``rounds`` is the match length: best of 3 (quick) or best of 6 (long; the default). ``mode`` is
+the room's rules, ``"classic"`` or ``"tags"``; anything else (or nothing) means the config default.
 
 (``/ws?role=dodger`` is a shortcut for ``solo``.) After ``create``, ``join``, ``solo`` or
 ``resume`` the server first sends ``{"type": "welcome", "pid": str, "token": str, "code": str,
@@ -26,13 +29,16 @@ first. During a match each player sends key state and actions::
     {"type": "ticket"}              # buy a ticket at the current stop
     {"type": "coffee"}              # buy a coffee at the current café
     {"type": "mark", "pos": [lat, lon]}  # ping a spot for your team (middle mouse button)
+    {"type": "hold", "on": bool}    # Tags: hold or release the action key at a tag spot
     {"type": "next"}                # host: start the next round now
     {"type": "restart"}             # host: back to the lobby once the match is over
     {"type": "leave"}               # give up your place at once (lobby or match)
 
 The room sends every player ``{"type": "lobby", ...}`` while waiting, and ~20 times a second
 ``{"type": "snapshot", ...}`` (their own view of the round, plus ``"match"`` and ``"room"``)
-while playing (not to a player who is away). Errors arrive as ``{"type": "error", "message": str}``.
+while playing (not to a player who is away). ``"plan": true`` marks a Tags round in its plan
+phase (only keys, hold, tickets, coffee and pings are accepted).
+Errors arrive as ``{"type": "error", "message": str}``.
 
 Safety caps (environment variables, for a public server): at most ``FARE_DODGER_MAX_MATCHES``
 rooms at once (20), at most ``FARE_DODGER_MAX_MATCHES_PER_IP`` rooms per client address (2;
@@ -261,6 +267,8 @@ class Room:
     host: str
     #: Regulation rounds of the room's matches.
     rounds: int = ROUNDS[-1]
+    #: The rules of the room's matches: "classic" or "tags".
+    mode: str = "classic"
     members: dict[str, Member] = field(default_factory=dict)
     match: Match | None = None
     last_input: float = 0.0
@@ -275,6 +283,8 @@ class Room:
     #: Each round starts with a countdown (real seconds) while nobody can move.
     frozen_game: LiveGame | None = None
     frozen_until: float = 0.0
+    #: The game whose plan phase has been closed (holds cleared).
+    released_game: LiveGame | None = None
     round_over_at: float | None = None
     #: Set to close the room (with this message for its players), e.g. by the admin.
     close_reason: str | None = None
@@ -299,6 +309,7 @@ class Room:
             "code": self.code,
             "size": self.size,
             "rounds": self.rounds,
+            "mode": self.mode,
             "you": pid,
             "team": self.members[pid].team,
             "host": self.host == pid,
@@ -388,6 +399,7 @@ def create_app(
         view: dict[str, Any] = {
             "code": room.code,
             "size": room.size,
+            "mode": room.mode,
             "host": room.members[room.host].name if room.host in room.members else "",
             "players": [
                 {"name": m.name, "team": "AB"[m.team], "away": m.away_since is not None}
@@ -496,7 +508,7 @@ def create_app(
         close(victim)
         return True
 
-    def new_room(size: int, member: Member, rounds: object = None) -> Room:
+    def new_room(size: int, member: Member, rounds: object = None, mode: object = None) -> Room:
         check_ip(member.ip)  # first, so a refused create never closes another room
         if len(rooms) >= caps.max_matches and not evict_longest_away():
             msg = "The server is full right now. Try again in a few minutes."
@@ -504,7 +516,13 @@ def create_app(
         code = "".join(secrets.choice(CODE_LETTERS) for _ in range(4))
         while code in rooms:
             code = "".join(secrets.choice(CODE_LETTERS) for _ in range(4))
-        room = Room(code, size, member.pid, rounds if rounds in ROUNDS else ROUNDS[-1])
+        room = Room(
+            code,
+            size,
+            member.pid,
+            rounds if rounds in ROUNDS else ROUNDS[-1],
+            mode if isinstance(mode, str) and mode in MODES else cfg.mode,
+        )
         room.last_input = clock()
         room.members[member.pid] = member
         rooms[code] = room
@@ -554,7 +572,7 @@ def create_app(
             teams.append(Team(default if len(players) != 1 else players[0][1], players))
         seed = cfg.seed if cfg.seed is not None else random.randrange(2**31)
         first = start or random.choice((Role.DODGER, Role.HUNTER))
-        match_cfg = cfg.model_copy(update={"regulation_rounds": room.rounds})
+        match_cfg = cfg.model_copy(update={"regulation_rounds": room.rounds, "mode": room.mode})
         match = Match(pool, match_cfg, seed, teams=teams, size=room.size, start=first, begin=False)
 
         def begin() -> None:
@@ -695,11 +713,14 @@ def create_app(
 
     def step_match(room: Room, match: Match, now: float, dt: float) -> None:
         if room.frozen_game is not match.game:
-            room.frozen_game, room.frozen_until = match.game, now + cfg.freeze_s
+            room.frozen_game, room.frozen_until = match.game, now + match.game.cfg.start_freeze_s
             room.round_over_at = None
             # The next round's district loads while this round is played.
             preload(room, match.upcoming_district())
         if not room.frozen(now):
+            if room.released_game is not match.game:
+                room.released_game = match.game
+                match.game.clear_holds()  # a hold set while planning does not carry over
             match.game.step(dt * cfg.time_scale)
         match.update()
         if match.round_recorded and match.winner is None:
@@ -725,6 +746,7 @@ def create_app(
             **match.game.snapshot(pid),
             "match": match.view(pid),
             "freeze_s": round(max(0.0, room.frozen_until - now), 2),
+            "plan": match.game.tags is not None and room.frozen(now),
             "room": {
                 "code": room.code,
                 "host": room.host == pid,
@@ -755,7 +777,10 @@ def create_app(
             room.lobby_dirty = True
         elif kind == "next" and host and match.round_recorded:
             next_round(room, match)
-        elif pid in match.game.humans and (kind == "keys" or not room.frozen(clock())):
+        elif pid in match.game.humans and (
+            (isinstance(kind, str) and kind in PLAN_ACTIONS[match.game.tags is not None])
+            or not room.frozen(clock())
+        ):
             apply_message(match.game, msg, pid)
 
     @app.websocket("/ws")
@@ -807,12 +832,14 @@ def create_app(
                 return
             elif kind == "create":
                 size = hello.get("size")
-                room = new_room(size if size in SIZES else 1, member, hello.get("rounds"))
+                room = new_room(
+                    size if size in SIZES else 1, member, hello.get("rounds"), hello.get("mode")
+                )
             elif kind == "join":
                 room = join_room(str(hello.get("code", "")), member)
             elif kind == "solo":
                 member.name = clean_name(hello.get("name"), "You")
-                room = new_room(1, member, hello.get("rounds"))
+                room = new_room(1, member, hello.get("rounds"), hello.get("mode"))
                 wanted = hello.get("role")
                 start_match(room, Role(wanted) if wanted in ("dodger", "hunter") else None)
             else:
@@ -857,6 +884,7 @@ def create_app(
                 member.away_since = clock()
                 if room.match is not None and pid in room.match.game.humans:
                     room.match.game.set_keys(Keys(), pid)
+                    room.match.game.set_hold(False, pid)
             elif room.members.get(pid) is None:
                 with contextlib.suppress(Exception):
                     await ws.close()
@@ -867,8 +895,18 @@ def create_app(
 
 #: Message types that are a player doing something, so the room is not idle.
 ACTION_TYPES = frozenset(
-    {"use", "wait", "ticket", "coffee", "mark", "next", "restart", "team", "start"}
+    {"use", "wait", "ticket", "coffee", "mark", "hold", "next", "restart", "team", "start"}
 )
+
+#: Room rules a client may ask for.
+MODES = ("classic", "tags")
+
+#: Messages a human may send before the round starts, by whether it is a Tags round: classic is
+#: keys only, Tags is the plan phase (move, buy and ping, but no boarding).
+PLAN_ACTIONS: dict[bool, frozenset[str]] = {
+    False: frozenset({"keys"}),
+    True: frozenset({"keys", "hold", "ticket", "coffee", "mark"}),
+}
 
 
 def is_real_input(msg: dict[str, Any]) -> bool:
@@ -877,6 +915,8 @@ def is_real_input(msg: dict[str, Any]) -> bool:
     kind = msg.get("type")
     if kind == "keys":
         return any(msg.get(k) for k in ("up", "down", "left", "right", "sprint"))
+    if kind == "hold":
+        return msg.get("on") is True
     return isinstance(kind, str) and kind in ACTION_TYPES
 
 
@@ -906,6 +946,10 @@ def apply_message(game: LiveGame, msg: dict[str, Any], pid: str | None = None) -
             and all(isinstance(v, (int, float)) and math.isfinite(v) for v in pos)
         ):
             game.mark((float(pos[0]), float(pos[1])), pid)
+    elif kind == "hold":
+        on = msg.get("on")
+        if isinstance(on, bool):
+            game.set_hold(on, pid)
     elif kind == "ticket":
         game.buy_ticket(pid)
     elif kind == "coffee":

@@ -1,0 +1,19 @@
+# Spree 5 for Tags (task 9, part 2): compact spot area (tag_area_m), round back at 150 s.
+[base]
+mode = "tags"
+tag_round_real_s = 150.0
+
+[sweep]
+tag_area_m = [600.0, 900.0, 1600.0, 2400.0]
+
+[[variant]]
+name = "area1200 extra1 ping180 radius25"
+tag_hunter_extra = 1
+tag_ping_every_s = 180
+tag_radius_m = 25.0
+
+[[variant]]
+name = "area1200 extra2 ping180 radius25 (old defaults)"
+tag_hunter_extra = 2
+tag_ping_every_s = 180
+tag_radius_m = 25.0

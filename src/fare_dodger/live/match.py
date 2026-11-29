@@ -10,6 +10,13 @@ The first team to more than half of the regulation points (``regulation_rounds``
 regulation and the other side for the second half. At a tie after regulation, overtime
 rounds alternate sides every round until one team leads by two points. Every round is played
 on a district, in a shuffled order that repeats once all districts have been played.
+
+In Tags mode money carries over between rounds (``bank``, one purse per human by player id and
+per bot by team and slot, so a human keeps theirs across a side switch). Every member of the
+winning team earns ``tag_win_ft``; the losing team earns ``tag_loss_ft`` plus ``tag_loss_step_ft``
+per further loss in a row, up to ``tag_loss_max_ft``; each Dodger earns ``tag_bonus_ft`` per
+finished tag. Money left in a Dodger's pocket is kept, and purses are capped at
+``tag_money_max_ft``. Classic matches reset money every round and never use the bank.
 """
 
 from __future__ import annotations
@@ -100,6 +107,12 @@ class Match:
         self.order: list[int] = []
         self.results: list[RoundResult] = []
         self._game_number = 0
+        #: Tags: money carried between rounds, by purse key (see :meth:`_keys`).
+        self.bank: dict[tuple[str, ...], int] = {}
+        #: Tags: consecutive lost rounds per team, and what each purse earned last round.
+        self._streak = [0, 0]
+        self._earned: dict[tuple[str, ...], int] = {}
+        self._runner_keys: list[tuple[str, ...]] = []
         self.district = self._district_for(1)
         if begin:
             self.begin()
@@ -153,6 +166,13 @@ class Match:
             self.order.extend(cycle)
         return self.order[number - 1]
 
+    def _keys(self, index: int) -> list[tuple[str, ...]]:
+        """Purse keys of team ``index``'s seats: humans by id, then bots by team and slot."""
+        players = self.teams[index].players
+        keys: list[tuple[str, ...]] = [("p", pid) for pid, _ in players]
+        keys += [("bot", str(index), str(k)) for k in range(self.size - len(players))]
+        return keys
+
     def _seats(self, team: Team, label: str) -> list[Seat]:
         seats = [Seat(pid, name) for pid, name in team.players]
         seats += [Seat(None, f"{label} bot {k + 1}") for k in range(self.size - len(seats))]
@@ -167,13 +187,19 @@ class Match:
         runners = self._seats(self.teams[runners_team], "Dodger")
         hunters = self._seats(self.teams[1 - runners_team], "Hunter")
         world = self.districts.get(self.district)
-        return LiveGame(
+        game = LiveGame(
             world,
             self._round_config(world),
             self.rng.randrange(2**31),
             runners=runners,
             hunters=hunters,
         )
+        self._runner_keys = self._keys(runners_team)
+        if self.cfg.tags_mode:
+            for runner, key in zip(game.runners, self._runner_keys, strict=True):
+                money = self.bank.get(key, self.cfg.start_money_ft)
+                runner.traveller.money = min(money, self.cfg.tag_money_max_ft)
+        return game
 
     def _round_config(self, world: World) -> LiveConfig:
         """The rules for a new round on ``world``: its district's own settings, at a random time
@@ -194,6 +220,35 @@ class Match:
         points = (free, caught) if self.role is Role.DODGER else (caught, free)
         text = game.caught_by or ("Every Dodger escaped." if not caught else "")
         self.results.append(RoundResult(self._game_number, self.district, self.role, points, text))
+        if self.cfg.tags_mode:
+            self._pay(free > 0)
+
+    def _pay(self, dodgers_won: bool) -> None:
+        """Tags economy: keep pocket money, then pay the round (once per round)."""
+        cfg = self.cfg
+        game = self.game
+        runners_team = 0 if self.role is Role.DODGER else 1
+        for runner, key in zip(game.runners, self._runner_keys, strict=True):
+            self.bank[key] = runner.traveller.money
+        bonus = {
+            key: cfg.tag_bonus_ft * runner.tags_done
+            for runner, key in zip(game.runners, self._runner_keys, strict=True)
+        }
+        self._earned = {}
+        for index in (0, 1):
+            won = dodgers_won == (index == runners_team)
+            if won:
+                self._streak[index] = 0
+                pay = cfg.tag_win_ft
+            else:
+                self._streak[index] += 1
+                step = cfg.tag_loss_step_ft * (self._streak[index] - 1)
+                pay = min(cfg.tag_loss_ft + step, cfg.tag_loss_max_ft)
+            for key in self._keys(index):
+                earned = pay + bonus.get(key, 0)
+                self._earned[key] = earned
+                total = self.bank.get(key, cfg.start_money_ft) + earned
+                self.bank[key] = min(total, cfg.tag_money_max_ft)
 
     def next_round(self) -> bool:
         """Start the next round, if the current one is over and the match is not."""
@@ -216,7 +271,16 @@ class Match:
         if self.round_recorded and winner is None:
             team_a = role_for(number + 1, regulation, self.start)
             next_role = (team_a if mine == 0 else team_a.other).value
+        money = None
+        if self.cfg.tags_mode:
+            key = ("p", pid) if pid is not None else (self._keys(0) or [("bot", "0", "0")])[0]
+            money = {
+                "bank": self.bank.get(key, self.cfg.start_money_ft),
+                "earned": self._earned.get(key) if self.round_recorded else None,
+            }
         return {
+            "mode": self.cfg.mode,
+            "money": money,
             "round": number,
             "regulation": regulation,
             "overtime": number > regulation,

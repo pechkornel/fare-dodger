@@ -609,13 +609,23 @@ def _district_index(names: list[str], query: str) -> int:
 @app.command()
 def balance(
     variants: Annotated[
-        Path,
-        typer.Option("--variants", "-v", exists=True, dir_okay=False, help="Variants TOML"),
-    ] = BALANCE_VARIANTS,
+        Path | None,
+        typer.Option(
+            "--variants",
+            "-v",
+            exists=True,
+            dir_okay=False,
+            help="Variants TOML [default: configs/balance.toml, configs/balance-tags.toml "
+            "with --mode tags]",
+        ),
+    ] = None,
     config: Annotated[
         Path,
         typer.Option("--config", "-c", exists=True, dir_okay=False, help="Live TOML config"),
     ] = LIVE_CONFIG,
+    mode: Annotated[
+        str | None, typer.Option(help="Game mode: classic or tags [default: the config's]")
+    ] = None,
     data: DataDirOpt = None,
     district: Annotated[
         list[str] | None,
@@ -635,10 +645,14 @@ def balance(
     rounds for each, ranked by how close the bot Dodger's escape rate is to the target.
     Writes summary.md and rounds.csv."""
     cfg = live_config(config)
+    if mode is not None:
+        if mode not in ("classic", "tags"):
+            raise typer.BadParameter(f"{mode!r}: use classic or tags", param_hint="--mode")
+        cfg = cfg.model_copy(update={"mode": mode})
     specs = district_specs(config, cfg)
     names = [s.name for s in specs]
     chosen = [_district_index(names, q) for q in (district or BALANCE_DISTRICTS)]
-    found = bal.read_variants(variants, cfg)
+    found = bal.read_variants(bal.default_variants(cfg.mode, variants), cfg)
     if only:
         found = [v for v in found if v.name == "baseline" or v.name in only]
     loader = DistrictLoader(Workspace.at(data), specs, cfg, osm=True)
