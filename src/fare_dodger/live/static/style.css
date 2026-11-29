@@ -160,7 +160,7 @@ html, body { margin: 0; height: 100%; background: #f4e9d0; color: var(--ink);
   pointer-events: none; }
 .toast { background: #fff; border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink);
   padding: 8px 12px; border-radius: 16px; font-size: 14px; font-weight: 600;
-  animation: pop 0.35s ease-out, fade 6s forwards; transform-origin: top right; }
+  animation: pop 0.35s ease-out, fade 5s forwards; transform-origin: top right; }
 .toast.ping, .toast.end, .toast.caught { background: #ffe3e3; }
 .toast.board, .toast.alight { background: #d3f9d8; }
 .toast.ticket { background: #fff3bf; }

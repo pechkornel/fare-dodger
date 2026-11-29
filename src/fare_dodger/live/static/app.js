@@ -3,6 +3,7 @@
 import { toonStyle } from "./toon-style.js";
 import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
+import { feedRules, trimFeed } from "./feed.js";
 
 const KEYMAP = {
   KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
@@ -1296,10 +1297,12 @@ function toast(kind, text) {
   el.className = `toast ${kind}`;
   el.textContent = text;
   $("feed").prepend(el);
-  // Phones: 4 s each and at most 2 at a time (the screen is small).
-  const phone = document.body.classList.contains("touch");
-  setTimeout(() => el.remove(), phone ? 4000 : 6000);
-  while ($("feed").children.length > (phone ? 2 : 5)) $("feed").lastChild.remove();
+  // A short stack that fades quickly (feed.js): the toasts cover the map.
+  const rules = feedRules(document.body.classList.contains("touch"));
+  setTimeout(() => el.remove(), rules.ms);
+  for (let n = trimFeed($("feed").children.length, rules.max); n > 0; n--) {
+    $("feed").lastChild.remove();
+  }
 }
 
 function burst(kind, text = null, ms = 1600) {
