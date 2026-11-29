@@ -972,7 +972,7 @@ function render(s) {
     // The action button already shows the tag percentage: no "Tagging A" toast, and no toast
     // that repeats the alert banner.
     const banner = alertsOn ? alertFor(e, s.role, s.tags, s.player?.name) : null;
-    if (e.text && !(alertsOn && e.kind === "tag_started") && shouldToast(e, banner)) {
+    if (e.text && !(alertsOn && e.kind === "tag_started") && shouldToast(e, banner, coarsePointer)) {
       toast(e.kind, e.text);
     }
     // A Bounty Hunter's tag alert: the arrow to that spot flashes for 2 s.

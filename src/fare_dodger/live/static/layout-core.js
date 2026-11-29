@@ -39,7 +39,9 @@ export function avoidRects(pt, edge, rects, hw, hh, range) {
 const squash = (t) => String(t ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 // Pure: the feed toast for an event is redundant when the alert banner says the same thing.
-export function shouldToast(e, alert) {
+export function shouldToast(e, alert, touch = false) {
   if (!alert || !alert.text) return true;
+  // A phone has no room for both: the banner is enough.
+  if (touch) return false;
   return squash(e?.text) !== squash(alert.text);
 }

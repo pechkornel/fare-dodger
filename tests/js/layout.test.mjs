@@ -62,3 +62,11 @@ test("shouldToast: not when the alert shows that event", () => {
   assert.equal(shouldToast({ text: "A dried" }, null), true);
   assert.equal(shouldToast({ text: "A dried" }, false), true);
 });
+
+test("shouldToast: on touch, no toast for an event the banner already shows", () => {
+  const toastText = { text: "The Dodgers tagged B (near X). Scrub it!" };
+  const banner = { text: "Tag at B! 15 s to scrub" };
+  assert.equal(shouldToast(toastText, banner, true), false);
+  assert.equal(shouldToast(toastText, banner, false), true);
+  assert.equal(shouldToast(toastText, null, true), true);
+});
