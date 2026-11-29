@@ -60,6 +60,6 @@ Documented in README.md ("Deploying on a home server"); ADR in `docs/decisions/0
 
 - `Dockerfile`: multi-stage (uv 0.12.17 build, python:3.12-slim runtime), unprivileged user, port 8001, healthcheck on `/healthz` (10 min start period). It runs `fare-dodger download` (falls back to the cached feed) then `fare-dodger play -c configs/live.toml --host 0.0.0.0 --port 8001`.
 - `compose.yaml`: service `game` (port 8001, `./data` mounted at `/app/data`, runs as PUID:PGID) and optional service `tunnel` (cloudflared, profile `tunnel`, token from `.env`, public hostname points at `http://game:8001`).
-- Start: `mkdir -p data && docker compose up -d --build`; with tunnel: `docker compose --profile tunnel up -d`; logs: `docker compose logs -f game`. Set `GAME_BIND=127.0.0.1` to expose only through the tunnel.
+- Start: `mkdir -p data && docker compose up -d --build`; with tunnel: `docker compose --profile tunnel up -d`; logs: `docker compose logs -f game`. `GAME_BIND` now defaults to `127.0.0.1` (tunnel only); set `GAME_BIND=0.0.0.0` to open the game to the LAN.
 - Updates: `./deploy/update.sh` (git pull --ff-only, then `docker compose up -d --build`, status written to `data/admin/`). `./deploy/install-updater.sh` (run once, uses sudo) adds systemd units so the admin page's "Update now" button triggers it.
 - CI only checks (lint, format, mypy, tests); it does not build or deploy images.

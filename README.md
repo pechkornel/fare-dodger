@@ -205,11 +205,14 @@ Set `GAME_BIND=0.0.0.0` in `.env` to play from other machines on your network.
   | Variable | Default | What |
   |---|---:|---|
   | `FARE_DODGER_MAX_MATCHES` | 20 | rooms (lobbies and matches) at once. When the server is full, a room whose players have all been away for at least half their seat hold is closed for a new game (the one away the longest). If there is none, the game is refused |
-  | `FARE_DODGER_MAX_MATCHES_PER_IP` | 2 | rooms one address can be in at once. A room counts against the address that created or joined it (`CF-Connecting-IP` behind the tunnel) |
+  | `FARE_DODGER_MAX_MATCHES_PER_IP` | 2 | rooms one address can be in at once. A room counts against the address that created or joined it (`CF-Connecting-IP` behind the tunnel). An IPv6 address counts by its /64 network, an IPv4-mapped IPv6 address as its IPv4 address |
   | `FARE_DODGER_IDLE_S` | 120 | a room closes after this many seconds without input from anyone (five times that during a match) |
   | `FARE_DODGER_RESUME_S` | 60 | seconds a player who lost the connection can take their place back, before a bot does |
   | `FARE_DODGER_RESUME_SOLO_S` | 120 | the same for a solo match, which is paused while its player is away |
   | `FARE_DODGER_TRUSTED_PROXIES` | loopback and private ranges | comma-separated CIDRs; `CF-Connecting-IP` is believed only from a connection that comes from one of them. Empty means the default, `none` trusts nobody |
+
+  Resume and leave attempts are limited to 30 a minute per address (grouped the same way).
+  This is a constant, not a setting.
 
   The numbers must be positive (the two room caps whole numbers). Empty means the default;
   any other value stops the server at startup with a message naming the variable.

@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- Deployment: `GAME_BIND` defaults to `127.0.0.1` in `compose.yaml` and `.env.example`, so
+  the game is not published on the LAN by default. The tunnel does not need the host port.
+  Set `GAME_BIND=0.0.0.0` to play on your network.
+- Live game server: the per-address room cap counts an IPv6 address by its /64 network, and
+  an IPv4-mapped IPv6 address as its IPv4 address.
+- Live game server: resume and leave attempts are limited to 30 a minute per address (the
+  same grouping). Over the limit the socket gets an error and is closed.
+
 ## [0.3.0] - 2026-11-29
 
 ### Performance
