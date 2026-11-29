@@ -405,6 +405,8 @@ body:not(.touch) #topbar:has(#tracker:not([hidden])) { flex-wrap: wrap; justify-
 .tr-chip.scrubbed { color: #868e96; text-decoration: line-through; }
 .tr-chip.pulse { animation: spotpulse2 0.7s ease-in-out infinite; }
 @keyframes spotpulse2 { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+/* A ringed chip: the letter badge sits outside the ring, clear of the drop and the seconds. */
+.tr-chip.ringed i { right: -15px; bottom: -15px; z-index: 1; }
 .tr-chip.ringed::after { content: ""; position: absolute; inset: -8px; border-radius: 50%;
   pointer-events: none;
   background: conic-gradient(var(--ringc) calc(var(--p) * 1%), rgba(43, 33, 24, 0.18) 0);
