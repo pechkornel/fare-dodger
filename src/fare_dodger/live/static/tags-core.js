@@ -49,6 +49,12 @@ export function holdChanged(prevHere, here, holding) {
   return !here || here.spot !== prevHere.spot;
 }
 
+// Pure: did a new round begin since the last snapshot? The server's hold belongs to the old
+// round's game, so the client's hold state must be reset then.
+export function roundStarted(prevRound, round) {
+  return round != null && round !== prevRound;
+}
+
 // Pure: the seconds between ping reports. The round's own value (the snapshot) wins over the
 // shared world view, which is cached per district and so cannot know the room's mode.
 export function pingEvery(snap, worldView) {

@@ -3,8 +3,8 @@
 import { toonStyle } from "./toon-style.js";
 import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
-import { bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText, spotStyle,
-  statusText } from "./tags-core.js";
+import { bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText, roundStarted,
+  spotStyle, statusText } from "./tags-core.js";
 
 const KEYMAP = {
   KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
@@ -224,6 +224,7 @@ function goToMenu() {
   clearSession();
   for (const k of Object.keys(keys)) keys[k] = false;
   holding = false;
+  holdRound = null;
   $("lobby").hidden = true;
   $("replaced").hidden = true;
   showMenu();
@@ -883,7 +884,7 @@ function render(s) {
   drawMinimap(s);
   renderPingArrow(s);
   renderParcels(s);
-  renderTags(s);
+  renderTags(s, match.round);
   renderJail(s.jail);
   cam.target = s.player.pos;
   if (match.round_over && shownRound !== match.round) showResult(s, match);
@@ -983,6 +984,7 @@ const tagMarkers = new Map();   // letter -> maplibre marker
 let tagsMode = false;           // the round being shown is Tags (Q is only active then)
 let holding = false;            // Q is down
 let prevHere = null;            // tags.here of the previous snapshot
+let holdRound = null;           // round the hold state belongs to
 
 function clearTags() {
   for (const m of tagMarkers.values()) m.remove();
@@ -997,7 +999,14 @@ function setHold(on) {
   send({ type: "hold", on });
 }
 
-function renderTags(s) {
+function renderTags(s, round) {
+  if (roundStarted(holdRound, round)) {
+    // A new round is a new game on the server with no hold: start from "not holding" so a
+    // Q still held down is sent again by its key repeat.
+    holding = false;
+    prevHere = null;
+  }
+  holdRound = round ?? holdRound;
   tagsMode = s.mode === "tags" && !!s.tags;
   const tags = tagsMode ? s.tags : null;
   $("help-tag").hidden = !tagsMode;

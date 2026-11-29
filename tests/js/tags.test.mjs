@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { STATES, bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText,
-  spotStyle, statusText } from
+  roundStarted, spotStyle, statusText } from
   "../../src/fare_dodger/live/static/tags-core.js";
 
 function spot(letter, state, extra = {}) {
@@ -123,4 +123,11 @@ test("pingEvery prefers the round's own interval over the world view", () => {
   assert.equal(pingEvery({ ping_every_s: 120 }, { ping_every_s: 600 }), 120);
   assert.equal(pingEvery({}, { ping_every_s: 120 }), 120);
   assert.equal(pingEvery({ ping_every_s: 0 }, { ping_every_s: 120 }), 120);
+});
+
+test("roundStarted: a new round number resets the hold state", () => {
+  assert.equal(roundStarted(null, 1), true);
+  assert.equal(roundStarted(1, 1), false);
+  assert.equal(roundStarted(1, 2), true);
+  assert.equal(roundStarted(2, undefined), false);
 });
