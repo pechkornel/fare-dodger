@@ -473,6 +473,11 @@ class DistrictLoader:
             (x0, y0), (x1, y1) = world.proj.to_xy(s, w), world.proj.to_xy(n, e)
             world.water = WaterMask.from_latlon(layers["water"], world.proj.to_xy, (x0, y0, x1, y1))
         info = f", {len(world.streets)} street nodes" if world.streets else ""
+        rerouted, wet = world.reroute_wet_hops()
+        if rerouted:
+            info += f", {rerouted} hops rerouted over bridges"
+        for line in wet:
+            typer.echo(f"  {spec.name}: hop left straight over water, {line}", err=True)
         info += f", {len(world.cafes)} cafés, {len(world.landmarks)} landmarks"
         if world.buildings is not None:
             info += f", {len(world.buildings)} buildings"
