@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DODGER_COLOR, HUNTER_COLOR, recapLayers, recapLine } from
+import { DODGER_COLOR, HUNTER_COLOR, fitProjection, recapLayers, recapLine, recapPoints } from
   "../../src/fare_dodger/live/static/recap-core.js";
 
 const recap = {
@@ -50,6 +50,40 @@ test("missing fields and no name are tolerated", () => {
     assert.deepEqual(l, { tracks: [], spots: [], marks: [] });
   }
   assert.ok(!recapLayers(recap, "dodger", undefined).tracks.some((t) => t.mine));
+});
+
+test("track widths: yours 4, the others 2.5", () => {
+  const layers = recapLayers(recap, "dodger", "Ann");
+  assert.equal(layers.tracks.find((t) => t.mine).width, 4);
+  assert.equal(layers.tracks.find((t) => !t.mine).width, 2.5);
+});
+
+test("fitProjection fits the points into the square with padding, centred", () => {
+  const pts = [[47.50, 19.00], [47.51, 19.02]];
+  const fit = fitProjection(pts, 200, 20, Math.cos((47.5 * Math.PI) / 180));
+  const xy = pts.map(fit.project);
+  for (const [x, y] of xy) {
+    assert.ok(x >= 19.99 && x <= 180.01 && y >= 19.99 && y <= 180.01, `${x},${y}`);
+  }
+  // North is up, east is right, and the long side touches the padding.
+  assert.ok(xy[1][1] < xy[0][1] && xy[1][0] > xy[0][0]);
+  const w = xy[1][0] - xy[0][0];
+  const h = xy[0][1] - xy[1][1];
+  assert.ok(Math.abs(Math.max(w, h) - 160) < 0.01);
+  assert.ok(Math.abs(xy[0][0] + xy[1][0] - 200) < 0.01);   // centred
+});
+
+test("fitProjection copes with one point and with none", () => {
+  const one = fitProjection([[47.5, 19.0]], 200, 20, 0.7);
+  const [x, y] = one.project([47.5, 19.0]);
+  assert.ok(Math.abs(x - 100) < 0.01 && Math.abs(y - 100) < 0.01);
+  assert.equal(typeof fitProjection([], 200, 20, 0.7).project, "function");
+});
+
+test("recapPoints gathers track and spot points", () => {
+  const pts = recapPoints(recapLayers(recap, "dodger", "Ann"));
+  assert.ok(pts.length >= 6);
+  assert.ok(pts.every((p) => p.length === 2));
 });
 
 test("recapLine counts the events", () => {

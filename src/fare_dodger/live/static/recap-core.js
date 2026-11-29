@@ -27,7 +27,7 @@ export function recapLayers(recap, role, myName) {
       name: t.name,
       mine,
       color: t.team === "hunter" ? HUNTER_COLOR : DODGER_COLOR,
-      width: mine ? 3 : 1.5,
+      width: mine ? 4 : 2.5,
       points,
     });
   }
@@ -42,6 +42,35 @@ export function recapLayers(recap, role, myName) {
       spot: e.spot ?? null });
   }
   return { tracks, spots, marks };
+}
+
+// Pure: every [lat, lon] the recap map has to show: all track points, spots and marks.
+export function recapPoints(layers) {
+  return [
+    ...layers.tracks.flatMap((t) => t.points),
+    ...layers.spots.map((s) => s.pos),
+    ...layers.marks.map((m) => m.pos),
+  ];
+}
+
+// Pure: a projection of [lat, lon] points into a `size` square: the bounding box fills it up
+// to `pad` on every side, aspect kept (`kx` is cos(latitude)), centred, north up. A single
+// point (or none) gets a small minimum span so nothing divides by zero.
+export function fitProjection(points, size, pad, kx) {
+  const xs = points.map(([, lon]) => lon * kx);
+  const ys = points.map(([lat]) => lat);
+  const min = 0.0004;   // degrees, about 40 m
+  let [x0, x1] = xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, min];
+  let [y0, y1] = ys.length ? [Math.min(...ys), Math.max(...ys)] : [0, min];
+  if (x1 - x0 < min) { const m = (x0 + x1) / 2; x0 = m - min / 2; x1 = m + min / 2; }
+  if (y1 - y0 < min) { const m = (y0 + y1) / 2; y0 = m - min / 2; y1 = m + min / 2; }
+  const scale = (size - 2 * pad) / Math.max(x1 - x0, y1 - y0);
+  const ox = (size - (x1 - x0) * scale) / 2;
+  const oy = (size - (y1 - y0) * scale) / 2;
+  return {
+    scale,
+    project: ([lat, lon]) => [ox + (lon * kx - x0) * scale, oy + (y1 - lat) * scale],
+  };
 }
 
 // Pure: "2 tags, 1 scrubbed, 1 dried, 1 catch", or "No tags this round" when nothing happened.

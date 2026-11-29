@@ -12,7 +12,8 @@ import { bestAction } from "./action-core.js";
 import { ALERT_MS, alertFor, nextAlert, pickAlert } from "./alerts-core.js";
 import { trackerModel } from "./tracker-core.js";
 import { HOW_CARDS, defaultHowTab } from "./how-core.js";
-import { recapLayers, recapLine } from "./recap-core.js";
+import { DODGER_COLOR, HUNTER_COLOR, fitProjection, recapLayers, recapLine, recapPoints } from
+  "./recap-core.js";
 import { arrowTargets, routeGeoJSON, routeLine } from "./route-core.js";
 import { alertTop, avoidRects, inFrame, shouldToast } from "./layout-core.js";
 
@@ -227,6 +228,7 @@ async function openGame(hello) {
     const old = loadSession();
     if (old) await leaveSeat(old);
     clearSession();
+    lastRecap = null;
     shownRound = null;
     flownRound = null;
     match = null;
@@ -320,6 +322,7 @@ function startFlyOver(s, round) {
 function goToMenu() {
   endFlyOver();
   flownRound = null;
+  lastRecap = null;
   dropConnection();
   clearSession();
   for (const k of Object.keys(keys)) keys[k] = false;
@@ -960,6 +963,7 @@ function render(s) {
     return; // draw once the district's map is in
   }
   const alertsOn = s.mode === "tags" && !!s.tags;
+  if (s.status === "running") lastRecap = null;   // a recap is only for the round just ended
   for (const e of s.events) {
     if (e.kind === "recap" && e.recap) {
       lastRecap = { round: match.round, recap: e.recap };
@@ -1749,43 +1753,94 @@ function drawRecap(s) {
   const canvas = $("recap");
   const line = $("recap-line");
   const data = lastRecap && match && lastRecap.round === match.round ? lastRecap.recap : null;
-  const show = !!data && s.mode === "tags" && !!s.tags && !!world && !!mini.ctx;
+  const show = !!data && s.mode === "tags" && !!s.tags && !!world;
   canvas.hidden = line.hidden = !show;
   if (!show) return;
-  if (mini.district !== district) minimapBase();
-  canvas.width = canvas.height = mini.base.width;
+  const d = window.devicePixelRatio || 1;
+  const size = 220 * d;
+  canvas.width = canvas.height = size;
   const c = canvas.getContext("2d");
-  const d = mini.dpr;
-  c.drawImage(mini.base, 0, 0);
   const layers = recapLayers(data, s.role, playerName() || "You");
+  // Fit the view to what happened (tracks, spots, marks), not to the whole district.
+  const fit = fitProjection(recapPoints(layers), size, 24 * d,
+    Math.cos((world.center[0] * Math.PI) / 180));
+  const project = fit.project;
+  const path = (pts) => {
+    c.beginPath();
+    pts.forEach((p, i) => {
+      const [x, y] = project(p);
+      if (i) c.lineTo(x, y); else c.moveTo(x, y);
+    });
+  };
+  c.fillStyle = "#fffaf0";
+  c.fillRect(0, 0, size, size);
   c.lineCap = c.lineJoin = "round";
+  // The transit lines, faint, for orientation.
+  c.globalAlpha = 0.3;
+  c.lineWidth = 2 * d;
+  for (const ln of world.lines) {
+    path(ln.path);
+    c.strokeStyle = MODE_COLORS[ln.mode] || "#888";
+    c.stroke();
+  }
+  c.globalAlpha = 1;
+  // Trails with a white casing so they read on top of the lines.
   for (const t of layers.tracks) {
-    minimapPath(c, t.points);
+    path(t.points);
+    c.lineWidth = (t.width + 3) * d;
+    c.strokeStyle = "#fff";
+    c.globalAlpha = 0.9;
+    c.stroke();
+    path(t.points);
     c.lineWidth = t.width * d;
     c.strokeStyle = t.color;
-    c.globalAlpha = t.mine ? 1 : 0.75;
+    c.globalAlpha = t.mine ? 1 : 0.85;
     c.stroke();
   }
   c.globalAlpha = 1;
   c.textAlign = "center";
   c.textBaseline = "middle";
   for (const sp of layers.spots) {
-    const [x, y] = mini.project(sp.pos);
+    const [x, y] = project(sp.pos);
     c.beginPath();
-    c.arc(x, y, 7 * d, 0, 2 * Math.PI);
+    c.arc(x, y, 8 * d, 0, 2 * Math.PI);
     c.fillStyle = sp.state === "dry" ? "#8ce99a" : "#fff";
     c.fill();
     c.lineWidth = 2 * d;
     c.strokeStyle = INK;
     c.stroke();
-    c.font = `700 ${9 * d}px Fredoka, sans-serif`;
+    c.font = `700 ${10 * d}px Fredoka, sans-serif`;
     c.fillStyle = INK;
     c.fillText(sp.letter, x, y + 0.5 * d);
   }
-  c.font = `${13 * d}px sans-serif`;
+  c.font = `${14 * d}px sans-serif`;
   for (const m of layers.marks) {
-    const [x, y] = mini.project(m.pos);
-    c.fillText(m.icon, x, y - 9 * d);
+    const [x, y] = project(m.pos);
+    c.fillText(m.icon, x, y - 11 * d);
+  }
+  // Legend: you (thick), then the other trails by team.
+  const mine = layers.tracks.find((t) => t.mine);
+  const items = [
+    ...(mine ? [{ label: "You", color: mine.color, width: mine.width }] : []),
+    ...(layers.tracks.some((t) => !t.mine && t.team === "dodger")
+      ? [{ label: "Dodgers", color: DODGER_COLOR, width: 2.5 }] : []),
+    ...(layers.tracks.some((t) => !t.mine && t.team === "hunter")
+      ? [{ label: "Hunters", color: HUNTER_COLOR, width: 2.5 }] : []),
+  ];
+  c.font = `600 ${10 * d}px Fredoka, sans-serif`;
+  c.textAlign = "left";
+  let lx = 8 * d;
+  const ly = size - 10 * d;
+  for (const it of items) {
+    c.beginPath();
+    c.moveTo(lx, ly);
+    c.lineTo(lx + 14 * d, ly);
+    c.lineWidth = it.width * d;
+    c.strokeStyle = it.color;
+    c.stroke();
+    c.fillStyle = INK;
+    c.fillText(it.label, lx + 18 * d, ly + 0.5 * d);
+    lx += 18 * d + c.measureText(it.label).width + 10 * d;
   }
   line.textContent = recapLine(data);
 }
@@ -1798,6 +1853,7 @@ function nextRound() {
 
 function restart() {
   flownRound = null;
+  lastRecap = null;
   setFollow(true);
   send({ type: "restart" });
 }
