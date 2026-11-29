@@ -420,13 +420,17 @@ def create_app(
     def evict_longest_away() -> bool:
         """Close the room whose members are all away and have been for the longest time.
 
-        A room has been away since its latest member left. Rooms with anybody connected are
-        never touched. Returns whether a room was closed."""
+        A room has been away since its latest member left, and is a candidate only once it
+        has been fully away for half its grace (a brief drop is not worth a seat). Rooms with
+        anybody connected are never touched. Returns whether a room was closed."""
+        now = clock()
         since: dict[str, float] = {}
         for room in rooms.values():
             stamps = [m.away_since for m in room.members.values()]
             if room.members and all(t is not None for t in stamps):
-                since[room.code] = max(t for t in stamps if t is not None)
+                latest = max(t for t in stamps if t is not None)
+                if now - latest >= grace_for(room) / 2:
+                    since[room.code] = latest
         if not since:
             return False
         victim = rooms[min(since, key=lambda code: since[code])]

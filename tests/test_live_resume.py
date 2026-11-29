@@ -377,13 +377,13 @@ def make_away_room(client: TestClient, clock: Clock, name: str) -> str:
         ws.send_json({"type": "create", "size": 1, "name": name})
         code: str = ws.receive_json()["code"]
     room_is_away(client, code)
-    clock.advance(10.0)
+    clock.advance(31.0)  # past half the 60 s grace, so the room may be evicted
     return code
 
 
 def test_a_full_server_evicts_the_room_that_has_been_away_longest(world: World) -> None:
     clock = Clock()
-    with app(world, clock, max_matches=2, max_per_ip=9) as client:
+    with app(world, clock, max_matches=2, max_per_ip=9, resume_s=100.0) as client:
         first = make_away_room(client, clock, "Ann")
         second = make_away_room(client, clock, "Bob")
         with client.websocket_connect("/ws") as new:
@@ -392,6 +392,46 @@ def test_a_full_server_evicts_the_room_that_has_been_away_longest(world: World) 
             assert first not in server_rooms(client)
             assert second in server_rooms(client)
             assert len(server_rooms(client)) == 2
+
+
+def test_a_room_is_evicted_only_after_half_its_grace(world: World) -> None:
+    clock = Clock()
+    with app(world, clock, max_matches=1, max_per_ip=9, resume_s=60.0) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "create", "size": 1, "name": "Ann"})
+            code: str = ws.receive_json()["code"]
+        room_is_away(client, code)
+        clock.advance(1.0)
+        with client.websocket_connect("/ws") as new:
+            new.send_json({"type": "create", "size": 1, "name": "Bob"})
+            assert "full" in new.receive_json()["message"]
+        assert code in server_rooms(client)
+        clock.advance(29.0)  # half of the 60 s multiplayer grace
+        with client.websocket_connect("/ws") as new:
+            new.send_json({"type": "create", "size": 1, "name": "Cy"})
+            assert new.receive_json()["type"] == "welcome"
+        assert code not in server_rooms(client)
+
+
+def test_a_solo_room_is_evicted_only_after_half_the_solo_grace(world: World) -> None:
+    clock = Clock()
+    limits: dict[str, Any] = {"max_matches": 1, "max_per_ip": 9, "resume_s": 60.0}
+    with app(world, clock, resume_solo_s=120.0, idle_s=1000.0, **limits) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "solo", "role": "dodger"})
+            code: str = ws.receive_json()["code"]
+            until(ws, "snapshot")
+        room_is_away(client, code)
+        clock.advance(31.0)  # past half the multiplayer grace, not half the solo one
+        with client.websocket_connect("/ws") as new:
+            new.send_json({"type": "create", "size": 1, "name": "Bob"})
+            assert "full" in new.receive_json()["message"]
+        assert code in server_rooms(client)
+        clock.advance(29.0)  # 60 s away: half of the 120 s solo grace
+        with client.websocket_connect("/ws") as new:
+            new.send_json({"type": "create", "size": 1, "name": "Cy"})
+            assert new.receive_json()["type"] == "welcome"
+        assert code not in server_rooms(client)
 
 
 def test_a_room_with_a_connected_member_is_never_evicted(world: World) -> None:
