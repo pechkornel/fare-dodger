@@ -78,9 +78,10 @@ coffee_speed_kmh = 16.0      # jogging is 10; buses and trams average 15-20
 # match (best of 3) or a long one (best of 6, this default).
 regulation_rounds = 6
 start_role = "dodger"
-# Tags mode (an objective: tag spots A to D, scrub the wet ones). The Tags numbers below
-# are read only when mode = "tags"; classic rounds ignore them.
-mode = "classic"
+# Game mode of the server: "tags" (an objective: tag spots A to D, scrub the wet ones) or
+# "classic" (catch or escape). The menu can still pick either. The Tags numbers below are
+# read only in Tags rounds; classic rounds ignore them. The code default stays "classic".
+mode = "tags"
 # tag_spots = 4               # spots per round
 # tags_to_win = 2             # dried tags that win the round for the Dodgers
 # tag_station_m = 500.0       # a spot is at most this far from a boarding station
