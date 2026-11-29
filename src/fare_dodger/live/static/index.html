@@ -2,8 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Bliccelő · Fare Dodger</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#fff8e7">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Bliccelő">
   <!-- Libraries and the font are served from vendor/ (see vendor/README.md). -->
   <link rel="stylesheet" href="vendor/maplibre-gl/maplibre-gl.css">
   <link rel="stylesheet" href="vendor/fredoka/fredoka.css">
@@ -71,14 +80,16 @@
   <!-- Sprint stamina (Shift), shown while it isn't full. -->
   <div id="stamina" class="panel" hidden><span>⚡</span><div class="bar"><div id="stamina-bar"></div></div></div>
 
+  <div id="fps" hidden></div>
+  <div id="reconnect" class="panel" role="status" hidden>Reconnecting…</div>
   <div id="feed"></div>
   <div id="burst" hidden><span id="burst-text"></span></div>
   <div id="jail-banner" hidden></div>
 
   <div id="help" class="panel">
     <b>WASD</b> walk · <b>Shift</b> sprint · <b>E</b> next ride / get off / take a 📦 ·
-    <b>1–6</b> pick a departure (hover: see its way) ·
-    <b>T</b> buy ticket · <b>C</b> coffee · <b>+/−</b> or wheel zoom · <b>right-drag</b> turn
+    <b>1 to 6</b> pick a departure (hover: see its way) ·
+    <b>T</b> buy ticket · <b>C</b> coffee · <b>+ or -</b> or wheel zoom · <b>right-drag</b> turn
     the map · <b>N</b> north up · <b>Enter</b> next round · <b>F</b> follow · <b>M</b> sound ·
     <b>Esc</b> menu
   </div>
@@ -94,6 +105,16 @@
       <div id="history" class="history"></div>
       <button id="again" type="button">Next round (Enter)</button>
       <button id="to-menu" class="secondary" type="button" hidden>Main menu</button>
+    </div>
+  </div>
+
+  <!-- The same game was opened in another tab and took the seat (close code 4001). -->
+  <div id="replaced" hidden>
+    <div class="panel card">
+      <h1>Opened in another tab</h1>
+      <p>This game is now open in another tab or window. Only one can play at a time.</p>
+      <button id="play-here" type="button">Play here</button>
+      <button id="replaced-menu" class="secondary" type="button">Main menu</button>
     </div>
   </div>
 
@@ -125,10 +146,16 @@
         <input id="player-name" maxlength="16" placeholder="Player" autocomplete="nickname">
       </label>
       <div class="menu-buttons">
+        <button type="button" id="rejoin" hidden>↩ Rejoin game <b id="rejoin-code"></b></button>
         <div class="menu-row" id="match-length">
           <span>Match</span>
           <button type="button" class="length" data-rounds="3">Quick · best of 3</button>
           <button type="button" class="length" data-rounds="6">Long · best of 6</button>
+        </div>
+        <div class="menu-row" id="detail">
+          <span>Detail</span>
+          <button type="button" class="length" data-detail="low">Low</button>
+          <button type="button" class="length" data-detail="high">High</button>
         </div>
         <button type="button" id="play-solo">🎮 Play solo against bots</button>
         <div class="menu-row">
@@ -151,7 +178,7 @@
             runs, the other hunts (with extra bots), and a random team runs first. Empty
             places are played by bots.</li>
           <li>Every Dodger is a point: escaping scores for the runners, getting caught for the
-            hunters (a 2v2 round can end 1–1). First past half the points wins; sides switch at
+            hunters (a 2v2 round can end 1:1). First past half the points wins; sides switch at
             halftime, and after a tie every round until one team leads by two.</li>
           <li><b>Dodger:</b> survive the round. Jog the streets (freely across parks), ride real
             trams, buses and metros, and stay out of the Bounty Hunters' reach. Buy a ticket
@@ -160,10 +187,15 @@
             the nearest one is (red: close, green: far).</li>
           <li><b>Bounty Hunter:</b> catch the Dodger on foot or on the same vehicle. You only see
             them up close; follow the reports on the minimap and the arrow at the screen edge.</li>
-          <li><b>WASD</b> move (up is the top of your screen) · <b>right-drag</b> turn the map ·
+          <li class="desk-only"><b>WASD</b> move (up is the top of your screen) · <b>right-drag</b> turn the map ·
             <b>N</b> north up · <b>E</b> or the switch (bottom right) get on / get off / stay on
-            · <b>1–6</b> pick a departure · <b>+/−</b> zoom · <b>middle click</b> ping a spot for
+            · <b>1 to 6</b> pick a departure · <b>+ or -</b> zoom · <b>middle click</b> ping a spot for
             your team · <b>Esc</b> back here.</li>
+          <li class="touch-only"><b>Left thumb</b> moves you (up is the top of your screen) · hold
+            <b>⚡</b> to sprint · <b>pinch</b> to zoom, <b>two fingers</b> turn the map · tap the
+            switch (bottom right) to get on, get off or stay on · tap a departure to see its way,
+            tap again to wait for it · <b>long press</b> the map to ping a spot for your team ·
+            <b>☰</b> is the menu, <b>?</b> shows these controls.</li>
         </ul>
       </details>
     </div>

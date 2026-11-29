@@ -208,6 +208,8 @@ def test_server_serves_districts_and_streams_a_match(world: World) -> None:
     assert "maplibre-gl" in client.get("/").text
     with client.websocket_connect("/ws") as ws:
         ws.send_json({"type": "solo", "role": "dodger"})
+        welcome = ws.receive_json()
+        assert welcome["type"] == "welcome" and welcome["token"] and welcome["code"]
         first = ws.receive_json()
         assert first["type"] == "snapshot"
         assert first["status"] == "running" and first["player"]["state"] == "walk"
@@ -559,12 +561,14 @@ def test_smooth_path_drops_spikes_and_jitter_but_keeps_the_stops() -> None:
 def test_server_starts_on_the_side_picked_in_the_menu_after_a_countdown(world: World) -> None:
     client = TestClient(create_app([District("Fixture", world)], LiveConfig(seed=5)))
     with client.websocket_connect("/ws?role=hunter") as ws:
+        assert ws.receive_json()["type"] == "welcome"
         first = ws.receive_json()
         assert first["match"]["role"] == "hunter" and first["role"] == "hunter"
         assert 0 < first["freeze_s"] <= LiveConfig().freeze_s
         ws.send_json({"type": "use"})  # ignored during the countdown
         assert ws.receive_json()["t"] == first["t"]  # the clock waits too
     with client.websocket_connect("/ws?role=nonsense") as ws:
+        assert ws.receive_json()["type"] == "welcome"
         assert ws.receive_json()["match"]["role"] in ("dodger", "hunter")  # picked at random
 
 

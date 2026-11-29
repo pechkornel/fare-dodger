@@ -36,7 +36,7 @@ gtfs/ (download, load with polars) -> network/ (build, merge, patterns, transfer
 - `network/`: platforms to station nodes, manual merges, footpaths, route patterns, `timetable.py`.
 - `routing/`: RAPTOR (`raptor.py`, `reachable()`), journeys.
 - `game/`, `bots/`, `sim/`: phase 1 rules engine, bots (`belief.py`, `greedy_dodger.py`, `random_bot.py`), seeded multiprocess simulation.
-- `live/`: phase 2. `server.py` (HTTP + `/ws` WebSocket rooms, `/healthz`), `match.py` and `game.py` (match and round logic), `districts.py` (pool of 21 districts, loaded lazily), `streets.py`, `buildings.py`, `cafes.py`, `water.py`, `landmarks.py` (OpenStreetMap layers), `bots.py`, `dodger_bot.py`, `balance.py`, `admin.py`, `static/` (plain JS front end, no build step).
+- `live/`: phase 2. `server.py` (HTTP + `/ws` WebSocket rooms, `/healthz`), `match.py` and `game.py` (match and round logic), `districts.py` (pool of 21 districts, loaded lazily), `streets.py`, `buildings.py`, `cafes.py`, `water.py`, `landmarks.py` (OpenStreetMap layers), `bots.py`, `dodger_bot.py`, `balance.py`, `admin.py`, `static/` (plain JS front end, no build step; `touch.js` is the touch controls and phone layout, loaded only on coarse pointers, and `manifest.webmanifest` with `icons/` is for Add to Home Screen).
 - `config.py` (pydantic models) and `workspace.py` load TOML from `configs/`: `default.toml` (documents every setting), `live.toml`, `balance.toml`, `station_overrides.toml` (manual station merges).
 - Design decisions are ADRs in `docs/decisions/`; plan and progress in `docs/plan.md`.
 
@@ -47,9 +47,9 @@ gtfs/ (download, load with polars) -> network/ (build, merge, patterns, transfer
 - Pass `-c configs/default.toml` to reproduce published numbers: it pins the service date and applies `station_overrides.toml`. Without `-c` the service day is auto-picked and no overrides apply. The live config uses `service_date = "auto"`.
 - `src/fare_dodger/live/static/vendor/` holds vendored MapLibre, three.js and Fredoka (versions in its README.md). Do not edit them; the game uses no CDN, only OpenFreeMap for tiles and glyphs.
 - OSM layers come from Overpass (with mirrors) and can be slow; the first full download of 21 districts can take an hour or two. Matches use only districts already downloaded.
-- `cp .env.example .env` for deployment settings (PUID/PGID, GAME_BIND, GAME_MEMORY, FARE_DODGER_MAX_MATCHES, FARE_DODGER_MAX_MATCHES_PER_IP, FARE_DODGER_IDLE_S, FARE_DODGER_ADMIN_TOKEN, CLOUDFLARE_TUNNEL_TOKEN). `.env` is git-ignored. The admin page `/admin` is off unless FARE_DODGER_ADMIN_TOKEN is set.
+- `cp .env.example .env` for deployment settings (PUID/PGID, GAME_BIND, GAME_MEMORY, FARE_DODGER_MAX_MATCHES, FARE_DODGER_MAX_MATCHES_PER_IP, FARE_DODGER_IDLE_S, FARE_DODGER_RESUME_S, FARE_DODGER_RESUME_SOLO_S, FARE_DODGER_TRUSTED_PROXIES, FARE_DODGER_ADMIN_TOKEN, CLOUDFLARE_TUNNEL_TOKEN). `.env` is git-ignored. The admin page `/admin` is off unless FARE_DODGER_ADMIN_TOKEN is set.
 - `deploy/*.sh` are bash and systemd only (Linux server); they need `python3`, git and docker.
-- Behind the tunnel the per-IP room cap reads the `CF-Connecting-IP` header.
+- Behind the tunnel the per-IP room cap reads the `CF-Connecting-IP` header, but only from a peer inside `FARE_DODGER_TRUSTED_PROXIES` (default loopback and private ranges); from any other peer the socket's own address is used. Rooms count against the address that created them (`Member.origin_ip`), not the one a resume came from.
 - First container start needs about 1 GiB of memory (peak 1.2 GiB cgroup); the default limit is 1536m, do not go below about 1 GiB.
 - CI (`.github/workflows/ci.yml`) runs on ubuntu and windows, with `uv sync --locked`, so `uv.lock` must be up to date.
 - pytest warns about `httpx` with `starlette.testclient` (deprecation); it is harmless.

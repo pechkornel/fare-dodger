@@ -26,9 +26,12 @@ const MODE_COLORS = { metro: "#7950f2", tram: "#fcc419", trolleybus: "#fd7e14", 
 const ROLE_COLORS = {
   dodger: "#40c057", hunter: "#fa5252", team: "#ffa8a8", wanted: "#ffd43b",
 };
-const MAX_TREES = 10000;
-const TREE_SPACING_M = 16;
-const REACH_MARGIN_M = 600;    // houses and trees are made this far beyond the play area
+// How much town is made, per detail level. Houses and trees are made up to ``reach`` metres
+// beyond the play area; low detail (phones) plants fewer trees and builds less far out.
+export const DETAILS = {
+  high: { maxTrees: 10000, treeSpacing: 16, reachMargin: 600 },
+  low: { maxTrees: 3000, treeSpacing: 28, reachMargin: 250 },
+};
 // Houses are built in a worker (houses-worker.js); without one, on the main thread for at
 // most this long a frame.
 const BUILD_BUDGET_MS = 2.5;
@@ -885,7 +888,9 @@ function articulate(rec, k, dt, t) {
 }
 
 export class ToyTown {
-  constructor(map) {
+  constructor(map, detail = "high") {
+    this.detail = DETAILS[detail] ? detail : "high";
+    this.limits = DETAILS[this.detail];
     this.id = "toy-town";
     this.type = "custom";
     this.renderingMode = "3d";
@@ -920,6 +925,7 @@ export class ToyTown {
     this.treeMaterial = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap });
     this.treeCells = new Map();
     this.treeCount = 0;
+    this.houseCount = 0;            // footprints queued to build (within reach)
     this.stops = null;
     this.actors = new THREE.Group();  // vehicles, people and the jail
     this.scene.add(this.actors);
@@ -965,6 +971,7 @@ export class ToyTown {
     for (const mesh of this.treeCells.values()) { this.town.remove(mesh); mesh.dispose(); }
     this.treeCells.clear();
     this.treeCount = 0;
+    this.houseCount = 0;
     for (const rec of [...this.vehicles.values(), ...this.people.values()]) {
       this.actors.remove(rec.root);
       if (rec.sight) this.ground.remove(rec.sight);
@@ -987,17 +994,17 @@ export class ToyTown {
   areaTest(area) {
     if (area.kind === "polygon") {
       const ring = area.vertices.map(([lat, lon]) => this.local(lat, lon));
-      this.reach = Math.max(...ring.map((v) => v.length())) + REACH_MARGIN_M;
+      this.reach = Math.max(...ring.map((v) => v.length())) + this.limits.reachMargin;
       return (x, y) => pointInRing(x, y, ring);
     }
     if (area.kind === "circle") {
       const c = this.local(area.center_lat, area.center_lon);
-      this.reach = c.length() + area.radius_m + REACH_MARGIN_M;
+      this.reach = c.length() + area.radius_m + this.limits.reachMargin;
       return (x, y) => Math.hypot(x - c.x, y - c.y) <= area.radius_m;
     }
     const lo = this.local(area.min_lat, area.min_lon);
     const hi = this.local(area.max_lat, area.max_lon);
-    this.reach = Math.max(lo.length(), hi.length()) + REACH_MARGIN_M;
+    this.reach = Math.max(lo.length(), hi.length()) + this.limits.reachMargin;
     return (x, y) => x >= lo.x && x <= hi.x && y >= lo.y && y <= hi.y;
   }
 
@@ -1019,6 +1026,7 @@ export class ToyTown {
         const key = `b${f.id}:${first[0].toFixed(6)},${first[1].toFixed(6)}:${poly[0].length}`;
         if (this.seen.has(key)) continue;
         this.seen.add(key);
+        this.houseCount++;
         const at = this.local(first[1], first[0]);
         this.queue.push({ poly, at, height: p.render_height || 10, id: Number(f.id) || 0 });
       }
@@ -1052,7 +1060,8 @@ export class ToyTown {
   }
 
   plantTrees(poly, density) {
-    if (this.treeCount >= MAX_TREES) return;
+    if (this.treeCount >= this.limits.maxTrees) return;
+    const spacing = this.limits.treeSpacing;
     const ring = poly[0].map(([lon, lat]) => this.local(lat, lon));
     const holes = poly.slice(1).map((h) => h.map(([lon, lat]) => this.local(lat, lon)));
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -1063,15 +1072,15 @@ export class ToyTown {
     const q = new THREE.Quaternion();
     const color = new THREE.Color();
     const touched = new Set();
-    for (let i = Math.floor(x0 / TREE_SPACING_M); i <= x1 / TREE_SPACING_M; i++) {
-      for (let j = Math.floor(y0 / TREE_SPACING_M); j <= y1 / TREE_SPACING_M; j++) {
-        if (this.treeCount >= MAX_TREES) break;
+    for (let i = Math.floor(x0 / spacing); i <= x1 / spacing; i++) {
+      for (let j = Math.floor(y0 / spacing); j <= y1 / spacing; j++) {
+        if (this.treeCount >= this.limits.maxTrees) break;
         const key = `t${i},${j}`;
         if (this.seen.has(key)) continue;
         const h = hash(i * 7919 + j * 104729);
         if (h > density) continue;
-        const x = (i + 0.2 + 0.6 * hash(h * 13 + 1)) * TREE_SPACING_M;
-        const y = (j + 0.2 + 0.6 * hash(h * 17 + 2)) * TREE_SPACING_M;
+        const x = (i + 0.2 + 0.6 * hash(h * 13 + 1)) * spacing;
+        const y = (j + 0.2 + 0.6 * hash(h * 17 + 2)) * spacing;
         if (!pointInRing(x, y, ring) || holes.some((hole) => pointInRing(x, y, hole))) continue;
         this.seen.add(key);
         const s = 1.1 + 0.5 * hash(h * 23 + 3);

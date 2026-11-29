@@ -53,7 +53,7 @@ teams, CS-style.
   played by bots, the hunting side gets extra bots (three, or what the district sets), and a
   random team runs first.
 - **Scoring:** every Dodger is a point. Escaping scores for the runners, being caught scores
-  for the hunters, so a 2v2 round can end 1–1. The hunters win the round outright by catching
+  for the hunters, so a 2v2 round can end 1:1. The hunters win the round outright by catching
   everyone. A match is quick (best of 3) or long (best of 6), picked in the menu: the first
   team past half of the regulation points wins (2 of 3 or 4 of 6 in 1v1).
 - **Rounds:** each round starts at a random time of day, from the 🌙 night buses of the small
@@ -68,7 +68,7 @@ teams, CS-style.
   about 5 real seconds; the ⚡ bar refills when you let go). **Right-drag** turns the map, and
   **N** turns it back to north. The streets (for the bots' routes), buildings and cafés come
   from OpenStreetMap and are downloaded once, about 40 MB; use `--no-osm` to skip them. Stand at
-  a stop and press **E** (or **1–6** to pick a departure) to wait for a real tram, trolleybus,
+  a stop and press **E** (or **1 to 6** to pick a departure) to wait for a real tram, trolleybus,
   bus or metro. Each departure shows an arrow for the way it goes and the next stops it calls
   at. Hover over one (or wait for it) to see its way ahead drawn on the map; on board, the map
   shows where your ride goes next. Press **E** again to get off at the next stop. Press **E**
@@ -98,6 +98,14 @@ teams, CS-style.
     the same vehicle. Staying aboard is safe.
 - **As a Bounty Hunter:** hunt the Dodgers with your team. You see them only up close (200 m, zoomed in) or
   through the reports on the minimap, and an arrow at the screen edge points to the latest one.
+- **Dropped connection:** a phone lock, a network change or a closed tab does not end your
+  game. The game shows Reconnecting and takes your place back. Your seat is held for 60
+  seconds (120 seconds in a solo match, which pauses while you are away). On a full server,
+  a room whose players have all been away for half that time can be closed to make room
+  for a new game. After a reload,
+  the menu offers Rejoin game. The screen stays on during a match, where the browser allows
+  it. Opening the game in another tab takes the seat over; the old tab then offers Play
+  here and does not reconnect on its own.
 - **Pings:** press the scroll wheel (middle click) on the map to mark a spot for your team,
   for 8 seconds. Bots ping too: Bounty Hunter bots when they spot a Dodger, Dodger bots
   when a Bounty Hunter comes close.
@@ -111,8 +119,25 @@ See [ADR 0005](docs/decisions/0005-live-prototype.md),
 [ADR 0009](docs/decisions/0009-coffee.md),
 [ADR 0010](docs/decisions/0010-menu-minimap-parks.md),
 [ADR 0012](docs/decisions/0012-free-walking-and-rotation.md),
-[ADR 0013](docs/decisions/0013-packages.md) and
+[ADR 0013](docs/decisions/0013-packages.md),
+[ADR 0020](docs/decisions/0020-mobile-play.md) and
 [ADR 0011](docs/decisions/0011-online-and-deployment.md).
+
+#### Playing on a phone
+
+Open the game's address in a phone browser. Touch is detected by the pointer type, so a
+phone, or a tablet without a mouse, gets the touch layout and desktop looks as before.
+- **Move** with the left thumb (a joystick appears where you touch). Hold the ⚡ button to
+  sprint.
+- **Departures:** tap a row to see its route, tap it again (or press Pick) to wait for it.
+- **Ping:** long press the map. **Pinch** to zoom, **two fingers** to turn the map.
+- **?** opens the controls card. The top right has the menu, sound and compass buttons.
+- **Add to Home Screen** (Share menu on iOS, browser menu on Android) opens the game
+  without the browser bars.
+- **Dropped connection:** the same as on desktop (see Playing together). Your place is held
+  for 60 seconds, or 120 seconds in a solo match.
+- **Slow phone?** `?detail=low` (the default on phones) or `?detail=high` in the address,
+  or the Detail row in the menu. `?fps=1` shows the frame rate.
 
 #### Balance sprees
 
@@ -156,7 +181,7 @@ docker compose logs -f game
 
 - **First start:** the game downloads the BKK feed (62 MB) and builds the first district.
   Then it downloads the other districts' OpenStreetMap streets, buildings, cafés and water in
-  the background, about 2–4 MB each, from Overpass with mirrors as fallback. They go into
+  the background, about 2 to 4 MB each, from Overpass with mirrors as fallback. They go into
   `data/osm/<district>/`. Overpass can be slow, so this can take an hour or two for all 21
   districts. Matches use the districts already downloaded, so the game is playable right
   away. Districts load into memory when a round needs them (at most 6 at once, `--keep`),
@@ -176,11 +201,25 @@ docker compose logs -f game
 
   | Variable | Default | What |
   |---|---:|---|
-  | `FARE_DODGER_MAX_MATCHES` | 20 | rooms (lobbies and matches) at once; more are told the server is full |
-  | `FARE_DODGER_MAX_MATCHES_PER_IP` | 2 | rooms one address can be in at once (`CF-Connecting-IP` behind the tunnel) |
-  | `FARE_DODGER_IDLE_S` | 120 | a room closes after this many seconds without input from anyone |
+  | `FARE_DODGER_MAX_MATCHES` | 20 | rooms (lobbies and matches) at once. When the server is full, a room whose players have all been away for at least half their seat hold is closed for a new game (the one away the longest). If there is none, the game is refused |
+  | `FARE_DODGER_MAX_MATCHES_PER_IP` | 2 | rooms one address can be in at once. A room counts against the address that created or joined it (`CF-Connecting-IP` behind the tunnel) |
+  | `FARE_DODGER_IDLE_S` | 120 | a room closes after this many seconds without input from anyone (five times that during a match) |
+  | `FARE_DODGER_RESUME_S` | 60 | seconds a player who lost the connection can take their place back, before a bot does |
+  | `FARE_DODGER_RESUME_SOLO_S` | 120 | the same for a solo match, which is paused while its player is away |
+  | `FARE_DODGER_TRUSTED_PROXIES` | loopback and private ranges | comma-separated CIDRs; `CF-Connecting-IP` is believed only from a connection that comes from one of them. Empty means the default, `none` trusts nobody |
 
-  A room also stops as soon as its last WebSocket closes.
+  The numbers must be positive (the two room caps whole numbers). Empty means the default;
+  any other value stops the server at startup with a message naming the variable.
+
+  A room closes when its last player's seat is given up: when the seat hold runs out, at
+  once on a leave, or at the idle limit. A closed WebSocket alone does not close a room.
+
+  `CF-Connecting-IP` is believed only when the connection comes from a trusted proxy. Behind
+  the tunnel the default covers it, because cloudflared reaches the game from a private Docker
+  address. Anything else that can reach the game from a private address (another container, or
+  a machine on your local network) could send the header itself and dodge the per-address cap.
+  So keep `GAME_BIND=127.0.0.1`, which does not publish the game on your network, or narrow
+  `FARE_DODGER_TRUSTED_PROXIES` to the tunnel's own address.
 - **Memory:** measured on the first start (Docker, cold network cache, feed and OSM layers
   already downloaded):
   - the Python process peaked at **859 MiB** while building the networks;
@@ -241,7 +280,7 @@ On the default network (feed 2821.20261028, pinned service day 2026-11-17): 421 
 | Network build from the extracted feed | ~0.5 s |
 | 10-min reachability query (RAPTOR), median / p95 | **0.30 ms / 0.76 ms** |
 | 45-min query covering the whole network, median | ~3.6 ms |
-| Full 12-round bot game | 0.03–0.6 s |
+| Full 12-round bot game | 0.03 to 0.6 s |
 
 Simulation results and rule-change suggestions are in [`docs/results.md`](docs/results.md).
 In short: under the v0 rules the greedy Dodger beats the best Inspector bots 76% of the

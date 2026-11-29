@@ -53,7 +53,56 @@ const last = { money: null, tickets: null };
 // Camera: zoom eases towards cam.zoom, the tilt follows the zoom, and the centre follows you.
 const cam = { zoom: START_ZOOM, target: null };
 
+// Detail level: ?detail=low|high, else the menu's choice (remembered), else low on phones
+// and high elsewhere. The map and its 3D layer take it at creation, so the menu reloads.
+const DETAIL_KEY = "fare-dodger-detail";
+const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+function pickDetail() {
+  const asked = new URLSearchParams(location.search).get("detail");
+  if (asked === "low" || asked === "high") return asked;
+  try {
+    const saved = localStorage.getItem(DETAIL_KEY);
+    if (saved === "low" || saved === "high") return saved;
+  } catch { /* private mode */ }
+  return coarsePointer ? "low" : "high";
+}
+const detail = pickDetail();
+
 const markers = { vehicles: new Map(), hunters: [], player: null, dodger: null };
+
+// Touch: only on coarse pointers (phones, tablets), decided by the pointer, never by the
+// screen width. touch.js is loaded then and owns what is touch only. A tablet that gets a
+// keyboard and a trackpad switches back through the media query's change event.
+const coarse = window.matchMedia("(pointer: coarse)");
+const touchContext = {
+  keys, sendKeys, send, setFollow, zoomBy, leaveMatch,
+  isFollowing: () => follow,
+  getMap: () => map,
+  // Tap a departure (touch): preview its line, then wait for it.
+  selectedTrip: () => selectedTrip,
+  selectTrip: (trip) => { selectedTrip = trip; },
+  waitForTrip,
+  isPlaying: () => document.body.classList.contains("playing"),
+};
+let touch = null;        // the touch.js API once it is loaded
+let touchLoading = null;
+
+// Button text from one place: the desktop string keeps its key names, touch drops them.
+const label = (desktop, touchText) =>
+  document.body.classList.contains("touch") ? touchText : desktop;
+
+async function applyPointer() {
+  document.body.classList.toggle("touch", coarse.matches);
+  $("follow").textContent = label("Follow me (F)", "Follow me");
+  if (coarse.matches) {
+    touchLoading ??= import("./touch.js").then((m) => { touch = m.initTouch(touchContext); });
+    await touchLoading;
+    if (coarse.matches) touch.enable();
+  } else if (touch) {
+    touch.disable();
+  }
+}
+coarse.addEventListener("change", applyPointer);
 
 // The main menu shows over the first district's map; a match starts from there.
 let leaving = false;     // closing the connection on purpose (back to the menu)
@@ -61,6 +110,8 @@ let pending = null;      // newest snapshot not drawn yet
 let pendingEvents = [];  // messages from every snapshot since the last frame
 let shownDepartures = []; // the departures on screen, for the 1-6 keys
 let hoverLine = null;      // "pattern:pos" of the departure under the mouse
+let selectedTrip = null;   // the departure tapped on touch, by trip (touch.js sets it). Not by
+                           // line: several trips of one pattern share "pattern:pos".
 const aheadPaths = new Map(); // "district:pattern:pos" -> the line ahead ([lat, lon] points)
 let aheadShown = null;     // what the "ahead" layer shows now
 let lastState = null;      // the player's state in the previous snapshot (walk, ride...)
@@ -68,6 +119,7 @@ let nextBeat = 0;          // when the heartbeat sounds next (performance.now() 
 let lastPingS = null;
 
 function init() {
+  applyPointer();
   setupMinimap();
   showMenu();
   loadBackdrop();
@@ -76,9 +128,12 @@ function init() {
 
 function showMenu() {
   document.body.classList.add("in-menu");
+  document.body.classList.remove("playing");
   $("menu").hidden = false;
   $("overlay").hidden = true;
   $("countdown").hidden = true;
+  keepAwake(false);
+  showRejoin();
 }
 
 // --- menu and lobby --------------------------------------------------------------------
@@ -95,11 +150,22 @@ function menuError(message) {
 }
 
 // Opens a connection and says what we want: {type: "solo" | "create" | "join", ...}.
-function openGame(hello) {
-  menuError("");
-  shownRound = null;
-  match = null;
-  connect(hello);
+// A seat saved from an earlier game is given up first, so the server does not keep it.
+let opening = false;   // a game is being opened (ignores a second tap while we wait)
+async function openGame(hello) {
+  if (opening) return;
+  opening = true;
+  try {
+    menuError("");
+    const old = loadSession();
+    if (old) await leaveSeat(old);
+    clearSession();
+    shownRound = null;
+    match = null;
+    connect(hello);
+  } finally {
+    opening = false;
+  }
 }
 
 function showLobby(lobby) {
@@ -125,19 +191,44 @@ function enterGame() {
     $("lobby").hidden = true;
     $("menu").hidden = true;
     document.body.classList.remove("in-menu");
+    document.body.classList.add("playing");
+    keepAwake(true);
   }
 }
 
+// Esc and the touch menu button: ask first, unless the match is already decided.
+function leaveMatch() {
+  if (match && match.winner) quitToMenu();
+  else if (confirm("Leave the match and go back to the main menu?")) quitToMenu();
+}
+
+// The player chose to leave: tell the server so the seat is freed at once, then go.
 function quitToMenu() {
-  if (ws) { leaving = true; ws.close(); ws = null; }
+  if (reconnect.on) {
+    // Away and reconnecting: this socket is not ours yet, so free the saved seat on a new
+    // one (fire and forget). goToMenu stops the reconnect loop and clears the token.
+    const session = loadSession();
+    if (session) leaveSeat(session);
+  } else if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: "leave" }));
+  }
+  goToMenu();
+}
+
+// Back to the menu: drop the connection and the saved place (the match is over for us).
+function goToMenu() {
+  dropConnection();
+  clearSession();
   for (const k of Object.keys(keys)) keys[k] = false;
   $("lobby").hidden = true;
+  $("replaced").hidden = true;
   showMenu();
   district = -1;
   loadBackdrop();
 }
 
 function createMap(w) {
+  const low = detail === "low";
   map = new maplibregl.Map({
     container: "map",
     style: toonStyle(w.tiles.url, w.tiles.glyphs),
@@ -145,12 +236,21 @@ function createMap(w) {
     minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, maxPitch: MAX_PITCH, maxBounds: MAP_BOUNDS,
     attributionControl: { compact: true },
     // Retina and 4K screens: the houses' shader runs per pixel, so cap the pixels drawn.
-    pixelRatio: Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
+    // Phones draw at 1: a 3x screen would be nine times the pixels.
+    pixelRatio: coarse.matches ? 1 : Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
+    // Low detail: no tile cross-fades, and no multisampling (MapLibre 4 draws without it by
+    // default, so this only pins that down). Both are creation options, hence the reload.
+    ...(low ? { fadeDuration: 0, antialias: false } : {}),
     // Right-click drag (or Ctrl+drag) turns the map; the tilt still follows the zoom.
     dragRotate: true, pitchWithRotate: false, touchPitch: false, keyboard: false,
     scrollZoom: false, doubleClickZoom: false, boxZoom: false,
   });
-  map.on("dragstart", () => { dragging = true; setFollow(false); });
+  map.on("dragstart", (ev) => {
+    dragging = true;
+    // Two fingers (pinch, turn) keep following you: only a one-finger pan lets go.
+    if (ev.originalEvent?.touches?.length > 1) return;
+    setFollow(false);
+  });
   // The middle mouse button (pressing the scroll wheel) pings that spot for your team.
   map.on("mousedown", (ev) => {
     if (ev.originalEvent.button !== 1) return;
@@ -170,16 +270,23 @@ function createMap(w) {
   container.addEventListener("mousedown", () => { pressed = true; });
   container.addEventListener("touchstart", () => { pressed = true; }, { passive: true });
   window.addEventListener("mouseup", () => { pressed = false; });
-  window.addEventListener("touchend", () => { pressed = false; });
+  // A lifted finger is not the last one: only the fingers on the map count (a joystick
+  // finger elsewhere must not freeze the camera).
+  const onTouchEnd = (ev) => {
+    pressed = Array.from(ev.touches).some((t) => container.contains(t.target));
+  };
+  window.addEventListener("touchend", onTouchEnd);
+  window.addEventListener("touchcancel", onTouchEnd);
   container.addEventListener("contextmenu", (ev) => ev.preventDefault());
   map.on("zoom", (ev) => { if (ev.originalEvent) cam.zoom = map.getZoom(); }); // pinch
   map.getCanvasContainer().addEventListener("wheel", (ev) => {
     ev.preventDefault();
     zoomBy(-ev.deltaY * (ev.deltaMode ? 0.12 : 0.006));   // a wheel notch: about 0.6
   }, { passive: false });
+  touch?.sync();
   return new Promise((resolve) => map.on("load", () => {
     addOverlays();
-    town = new ToyTown(map);
+    town = new ToyTown(map, detail);
     map.addLayer(town);
     resolve();
   }));
@@ -221,11 +328,19 @@ function frame() {
   $("map").classList.toggle("toy", zoom >= SWITCH_ZOOM);
 }
 
+let backdropFailed = false; // the last try to load the menu's district failed
 // Behind the menu: a district the server has ready, not necessarily the first one.
 async function loadBackdrop() {
   let index = 0;
   try { index = (await (await fetch("api/backdrop")).json()).district; } catch { /* first one */ }
-  return loadDistrict(index);
+  try {
+    await loadDistrict(index);
+    backdropFailed = false;
+  } catch {
+    // Offline (or the server is gone): the menu works without its map; retried when the
+    // network is back (the "online" event) and on the next menu show.
+    backdropFailed = true;
+  }
 }
 
 async function loadDistrict(index) {
@@ -427,34 +542,268 @@ function clearDynamic() {
   if (parcels.goal) { parcels.goal.remove(); parcels.goal = null; }
 }
 
+// --- connection: connect, resume after a drop, watchdog -------------------------------------
+//
+// The server sends `welcome` {pid, token, code, grace_s} after create, join, solo and resume.
+// We keep {code, token} in sessionStorage: after a dropped connection (or a reload) `resume`
+// takes the seat back, as long as the server still holds it (grace_s). A socket that a resume
+// from another tab replaced is closed with code 4001: we do not resume on our own then (two
+// tabs would take the seat back and forth), only when the player taps "Play here".
+
+const SESSION_KEY = "fare-dodger-session";
+const WATCHDOG_TICK_MS = 1000;
+const WATCHDOG_MS = 3000;          // no message this long during a match: the socket is dead
+const RETRY_MS = [500, 1000, 2000, 4000]; // then every 5 s
+const RETRY_LAST_MS = 5000;
+const ATTEMPT_TIMEOUT_MS = 5000;   // a connecting socket that says nothing is dropped
+// The server tells us its grace in `welcome.grace_s`; we give up a little after it. These
+// are only for a server that does not send it.
+const GIVE_UP_MARGIN_MS = 10000;
+const GIVE_UP_FALLBACK_MS = { multi: 70000, solo: 600000 };
+const CLOSE_REPLACED = 4001;      // the server closed this socket: another tab took the seat
+const LEAVE_WAIT_MS = 2000;       // how long to wait for the server to free a seat
+const REFUSED = "Could not reconnect to the game.";
+
+let lastMessageAt = 0;      // performance.now() of the last message from the server
+let seenSnapshot = false;   // this connection is in a match (the watchdog only runs then)
+let wasSolo = false;        // the current game is solo (picks the fallback give-up limit)
+let giveUpMs = GIVE_UP_FALLBACK_MS.multi; // how long a reconnect keeps trying
+const reconnect = { on: false, since: 0, tries: 0, timer: null, attemptTimer: null };
+
+function loadSession() {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(SESSION_KEY));
+    if (s && typeof s.code === "string" && typeof s.token === "string") return s;
+  } catch { /* unavailable or garbage */ }
+  return null;
+}
+
+function saveSession(session) {
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* private mode */ }
+}
+
+function clearSession() {
+  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* private mode */ }
+}
+
+// The "Rejoin game ABCD" button at the top of the menu, after a reload during a match.
+function showRejoin() {
+  const session = loadSession();
+  $("rejoin").hidden = !session;
+  if (session) $("rejoin-code").textContent = session.code;
+}
+
+// Gives up a saved seat on a fresh socket: the `leave` hello with its code and token. Resolves
+// when the server has closed the socket, or after LEAVE_WAIT_MS, whichever comes first.
+function leaveSeat(session) {
+  return new Promise((resolve) => {
+    let socket;
+    const done = () => {
+      clearTimeout(timer);
+      try { socket?.close(); } catch { /* already closed */ }
+      resolve();
+    };
+    const timer = setTimeout(done, LEAVE_WAIT_MS);
+    try {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      socket = new WebSocket(`${proto}://${location.host}/ws`);
+    } catch { done(); return; }
+    socket.onopen = () => socket.send(JSON.stringify(
+      { type: "leave", code: session.code, token: session.token }));
+    socket.onclose = done;
+    socket.onerror = done;
+  });
+}
+
 function connect(hello) {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
+  wasSolo = hello.type === "solo" || (hello.type === "resume" && !!hello.solo);
+  const { solo: _solo, ...message } = hello; // `solo` is only for us, not for the server
+  stopReconnect();
+  giveUpMs = GIVE_UP_FALLBACK_MS[wasSolo ? "solo" : "multi"];
   leaving = false;
+  seenSnapshot = false;
+  openSocket(message);
+}
+
+function openSocket(hello) {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
   const socket = new WebSocket(`${proto}://${location.host}/ws`);
   ws = socket;
+  lastMessageAt = performance.now();
   socket.onopen = () => socket.send(JSON.stringify(hello));
   socket.onmessage = (ev) => {
+    if (ws !== socket) return;
+    // First thing: when the handler ran. After a freeze or throttling that is later than the
+    // arrival, so the stall detector and the visibilitychange reset cover for it.
+    lastMessageAt = performance.now();
     const msg = JSON.parse(ev.data);
-    if (msg.type === "error") {
-      leaving = true;
-      quitToMenu();
-      menuError(msg.message);
-    } else if (msg.type === "closed") {
-      leaving = true;
-      quitToMenu();
-      menuError(msg.message);
+    if (msg.type === "welcome") {
+      saveSession({ code: msg.code, token: msg.token, solo: wasSolo });
+      if (typeof msg.grace_s === "number") giveUpMs = msg.grace_s * 1000 + GIVE_UP_MARGIN_MS;
+      if (reconnect.on) {
+        stopReconnect();
+        sendKeys(); // the server cleared our keys while we were away: say what is held now
+      }
+    } else if (msg.type === "error" || msg.type === "closed") {
+      refused(msg.message);
     } else if (msg.type === "lobby") {
+      seenSnapshot = false;
       showLobby(msg);
-    } else {
+    } else if (msg.type === "snapshot") {
+      seenSnapshot = true;
       // Draw only the newest snapshot (on the next frame), so a slow frame never builds up
       // a queue of stale ones; keep every snapshot's messages.
       pendingEvents.push(...msg.events);
       pending = msg;
     }
   };
-  socket.onclose = () => {
-    if (!leaving && ws === socket) toast("end", "Disconnected from the server. Reload to play again.");
+  socket.onclose = (ev) => {
+    if (leaving || ws !== socket) return;
+    if (ev.code === CLOSE_REPLACED) { showReplaced(); return; }
+    if (reconnect.on) scheduleRetry();
+    else if (loadSession()) startReconnect();
+    else refused("Lost the connection to the server.");
   };
+}
+
+// Another tab took the seat. Nothing reconnects by itself; "Play here" takes it back.
+function showReplaced() {
+  stopReconnect();
+  seenSnapshot = false;
+  for (const k of Object.keys(keys)) keys[k] = false;
+  touch?.releaseAll();
+  $("replaced").hidden = false;
+}
+
+// The server said no (or the game is over): the saved place is useless, show why.
+function refused(message) {
+  goToMenu();
+  menuError(message);
+}
+
+// Closes the current socket without its close handler reacting to it.
+function dropConnection() {
+  stopReconnect();
+  leaving = true;
+  if (ws) {
+    const socket = ws;
+    ws = null;
+    socket.onclose = null;
+    try { socket.close(); } catch { /* already closed */ }
+  }
+}
+
+function startReconnect() {
+  if (reconnect.on || leaving) return;
+  reconnect.on = true;
+  reconnect.since = performance.now();
+  reconnect.tries = 0;
+  for (const k of Object.keys(keys)) keys[k] = false; // nothing stays held while we are away
+  touch?.releaseAll(); // and the stick, its knob and the sprint button let go too
+  $("reconnect").hidden = false;
+  tryResume();
+}
+
+function stopReconnect() {
+  reconnect.on = false;
+  clearTimeout(reconnect.timer);
+  clearTimeout(reconnect.attemptTimer);
+  $("reconnect").hidden = true;
+}
+
+// One attempt: a new socket that opens with `resume`. Its failure schedules the next one.
+function tryResume() {
+  clearTimeout(reconnect.timer);
+  clearTimeout(reconnect.attemptTimer);
+  const session = loadSession();
+  if (!reconnect.on || !session) return;
+  if (performance.now() - reconnect.since > giveUpMs) {
+    refused(REFUSED);
+    return;
+  }
+  if (ws) {
+    ws.onclose = null;
+    try { ws.close(); } catch { /* already closed */ }
+  }
+  reconnect.tries += 1;
+  openSocket({ type: "resume", code: session.code, token: session.token });
+  const socket = ws;
+  reconnect.attemptTimer = setTimeout(() => {
+    // Still no welcome: a dead network can leave a socket connecting for a minute.
+    if (!reconnect.on || ws !== socket) return;
+    socket.onclose = null;
+    try { socket.close(); } catch { /* already closed */ }
+    scheduleRetry();
+  }, ATTEMPT_TIMEOUT_MS);
+}
+
+function scheduleRetry() {
+  clearTimeout(reconnect.timer);
+  clearTimeout(reconnect.attemptTimer);
+  const wait = RETRY_MS[reconnect.tries - 1] ?? RETRY_LAST_MS;
+  reconnect.timer = setTimeout(() => {
+    // A hidden page does not retry (it would be throttled anyway); it retries on return.
+    if (!document.hidden) tryResume();
+  }, wait);
+}
+
+// Snapshots come about 20 times a second: 3 s of silence in a match is a half-open socket
+// (a network change). Not in the lobby, where messages only come when something changes.
+// A frozen or throttled page (screen lock, backgrounded tab) has snapshots queued that it has
+// not processed yet, so a late tick of this timer is no proof the socket is dead: give the
+// queue one more period instead.
+let lastWatchdogTick = performance.now();
+function checkWatchdog() {
+  const now = performance.now();
+  const stalled = now - lastWatchdogTick > WATCHDOG_TICK_MS * 2;
+  lastWatchdogTick = now;
+  if (stalled) lastMessageAt = now;
+  if (reconnect.on || leaving || !ws || ws.readyState !== WebSocket.OPEN || !seenSnapshot) return;
+  if (now - lastMessageAt > WATCHDOG_MS) startReconnect();
+}
+setInterval(checkWatchdog, WATCHDOG_TICK_MS);
+
+// Back on the page or the network: try again at once instead of waiting for the backoff.
+function retryNow() {
+  if (reconnect.on) tryResume();
+  else checkWatchdog();
+}
+window.addEventListener("online", () => {
+  if (backdropFailed && !loading && !$("menu").hidden) loadBackdrop();
+  retryNow();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (reconnect.on) tryResume();
+  else lastMessageAt = performance.now(); // queued snapshots first, the watchdog one period later
+  if (wantAwake) keepAwake(true); // the browser releases the wake lock when the page hides
+});
+
+// --- keep the screen awake while a match is on screen (desktop and touch alike) ------------
+
+let wakeLock = null;
+let wantAwake = false;
+
+async function keepAwake(on) {
+  wantAwake = on;
+  if (!on) {
+    const lock = wakeLock;
+    wakeLock = null;
+    if (lock) {
+      try { await lock.release(); } catch { /* already released */ }
+    }
+    return;
+  }
+  if (wakeLock || !navigator.wakeLock || document.visibilityState !== "visible") return;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    if (!wantAwake || wakeLock) {
+      lock.release().catch(() => {});
+      return;
+    }
+    wakeLock = lock;
+    lock.addEventListener("release", () => { if (wakeLock === lock) wakeLock = null; });
+  } catch { /* unsupported, refused (low battery) or page hidden: play on */ }
 }
 
 function send(msg) {
@@ -535,7 +884,8 @@ function render(s) {
   } else if (match.round_over && s.room && s.room.next_round_in !== null && !s.room.host) {
     $("again").textContent = `Next round in ${Math.ceil(s.room.next_round_in)}…`;
   } else if (match.round_over && s.room && s.room.next_round_in !== null) {
-    $("again").textContent = `Next round in ${Math.ceil(s.room.next_round_in)} · Enter: now`;
+    $("again").textContent = label(`Next round in ${Math.ceil(s.room.next_round_in)} · Enter: now`,
+        `Next round in ${Math.ceil(s.room.next_round_in)} · tap: now`);
   }
   if (!match.round_over) { $("overlay").hidden = true; shownRound = null; }
 }
@@ -699,7 +1049,9 @@ function renderHud(s) {
   const coffee = s.coffee || {};
   $("boost").hidden = coffee.boost_s == null;
   if (coffee.boost_s != null) $("boost-s").textContent = mmss(coffee.boost_s / world.time_scale);
-  $("radar-label").textContent = hunter ? "📡 next report" : "🤠 radar";
+  // (The word sits in a span so the phone's HUD strip can show the emoji alone.)
+  $("radar-label").innerHTML = hunter
+    ? '📡<span class="rl"> next report</span>' : '🤠<span class="rl"> radar</span>';
   const frac = 1 - s.next_ping_s / world.ping_every_s;
   $("ping-bar").style.width = `${Math.min(100, Math.max(0, frac * 100))}%`;
   $("ping-in").textContent = mmss(s.next_ping_s / world.time_scale);
@@ -737,7 +1089,7 @@ function renderHud(s) {
     status = `Riding ${pill(r.mode, r.route)} ${arrow(r.bearing)} ${esc(r.headsign)}<br>` +
       `<span class="muted">Next: <b>${esc(r.next_stop)}</b>${then ? `, then ${then}` : ""}` +
       `${ticket}` +
-      (r.alight_at ? ` · off at ${esc(r.alight_at)}` : " · E to get off") + "</span>";
+      (r.alight_at ? ` · off at ${esc(r.alight_at)}` : label(" · E to get off", " · tap the switch to get off")) + "</span>";
   } else if (s.held_s !== null && s.jailed) {
     held = true;
     status = `🚔 In jail at ${esc(s.jail.name)}… <b>${mmss(s.held_s / world.time_scale)}</b><br>` +
@@ -752,13 +1104,14 @@ function renderHud(s) {
       '<span class="muted">Stand still. Keep an eye out for Bounty Hunters!</span>';
   } else if (s.waiting) {
     status = `Waiting for ${esc(s.waiting.route)} → ${esc(s.waiting.headsign)} ` +
-      `<span class="muted">(${mmss(s.waiting.in_s / world.time_scale)}, E to cancel)</span>` +
+      `<span class="muted">(${mmss(s.waiting.in_s / world.time_scale)}, ${label("E to cancel", "tap the switch to cancel")})</span>` +
       (s.wallet && !s.wallet.tickets ? '<br><span class="danger">No ticket: risky!</span>' : "");
   } else {
     status = (coffee.boost_s != null ? "☕ Running on coffee" : "On foot") +
       (s.stop || coffee.cafe ? "" : ' <span class="muted">· walk to a stop to ride</span>');
   }
-  $("status").innerHTML = status;
+  // A space before each line break: the phone strip shows the status on one line.
+  $("status").innerHTML = status.replaceAll("<br>", " <br>");
   $("status").className = held ? "status held" : "status";
 
   let parcel = "";
@@ -768,29 +1121,51 @@ function renderHud(s) {
       `${metres(d.distance_m)} · +${d.reward} Ft</div>`;
   } else if (s.package_here) {
     const p = s.package_here;
-    parcel = `<h3><span>📦 A package</span><span class="chip" id="take-parcel">E · ` +
+    parcel = `<h3><span>📦 A package</span><span class="chip" id="take-parcel">${label("E · ", "Take · ")}` +
       `+${p.reward} Ft</span></h3>` +
       `<div>→ ${landmarkIcon(p.kind)} ${destination(p)} · ${metres(p.distance_m)}</div>`;
   }
   const cafe = parcel + (coffee.cafe && coffee.brewing_s == null
     ? `<h3><span>☕ ${esc(coffee.cafe)}</span>` +
-      `<span class="chip" id="coffee">C · ☕ ${world.coffee_price_ft} Ft</span></h3>` +
+      `<span class="chip" id="coffee">${label("C · ", "")}☕ ${world.coffee_price_ft} Ft</span></h3>` +
       `<div class="muted">Runs you almost bus-fast for ` +
       `${mmss(world.coffee_boost_s / world.time_scale)}.</div>`
     : "");
+  // The touch buttons for T and C: the same conditions as the chips below.
+  touch?.context({
+    ticket: s.stop && s.wallet && s.status === "running" ? world.ticket_price_ft : null,
+    coffee: coffee.cafe && coffee.brewing_s == null && s.status === "running"
+      ? world.coffee_price_ft : null,
+  });
   shownDepartures = s.stop ? s.stop.departures : [];
   if (!s.stop) { $("stop").innerHTML = cafe; return; }
+  // A tapped departure that left, or that you now wait for, is no longer a preview.
+  if (selectedTrip && !s.stop.departures.some((d) => String(d.trip) === selectedTrip && !d.waiting)) {
+    selectedTrip = null;
+  }
   const rows = s.stop.departures.map((d, i) =>
-    `<div class="dep${d.waiting ? " waiting" : ""}${lineKey(d) === hoverLine ? " hover" : ""}" ` +
-    `data-line="${lineKey(d)}"><span class="key">${i + 1}</span>` +
+    `<div class="dep${d.waiting ? " waiting" : ""}` +
+    `${lineKey(d) === hoverLine || String(d.trip) === selectedTrip ? " hover" : ""}` +
+    `${String(d.trip) === selectedTrip ? " selected" : ""}" ` +
+    `data-line="${lineKey(d)}" data-trip="${d.trip}"><span class="key">${i + 1}</span>` +
     pill(d.mode, d.route) + arrow(d.bearing) +
     `<span class="headsign">${esc(d.headsign)}` +
     (d.via.length ? `<small>via ${d.via.map(esc).join(" · ")}</small>` : "") + "</span>" +
-    `<span class="in">${d.in_s <= 0 ? "now" : mmss(d.in_s / world.time_scale)}</span></div>`);
+    `<span class="in">${d.in_s <= 0 ? "now" : mmss(d.in_s / world.time_scale)}</span>` +
+    (String(d.trip) === selectedTrip ? '<span class="pick" role="button">Pick</span>' : "") + "</div>");
   const buy = s.wallet
-    ? `<span class="chip" id="buy">T · 🎫 ${world.ticket_price_ft} Ft</span>` : "";
+    ? `<span class="chip" id="buy">${label("T · ", "")}🎫 ${world.ticket_price_ft} Ft</span>` : "";
   $("stop").innerHTML = cafe + `<h3><span>🚏 ${esc(s.stop.name)}</span>${buy}</h3>` +
     (rows.length ? rows.join("") : '<div class="muted">No departures soon.</div>');
+}
+
+// Wait for the departure on screen with this trip (the same message as keys 1 to 6).
+// Looked up now, not when the row was drawn: the list moves on every snapshot.
+function waitForTrip(trip) {
+  const index = shownDepartures.findIndex((d) => String(d.trip) === trip);
+  if (index < 0) return false;
+  send({ type: "wait", index, trip: shownDepartures[index].trip });
+  return true;
 }
 
 const lineKey = (d) => `${d.pattern}:${d.pos}`;
@@ -811,7 +1186,9 @@ function renderAhead(s) {
   let want = null;
   let from = null;
   const deps = s.stop ? s.stop.departures : [];
-  const hovered = deps.find((d) => lineKey(d) === hoverLine);
+  const hovered = hoverLine
+    ? deps.find((d) => lineKey(d) === hoverLine)
+    : deps.find((d) => String(d.trip) === selectedTrip);
   const waited = deps.find((d) => d.waiting);
   const dep = hovered || waited;
   if (dep) want = { key: lineKey(dep), mode: dep.mode };
@@ -875,6 +1252,7 @@ function renderDanger(s) {
     (s.player.stamina >= 1 && !s.player.sprinting);
   $("stamina-bar").style.width = `${Math.round(s.player.stamina * 100)}%`;
   st.classList.toggle("low", s.player.stamina < 0.25);
+  touch?.stamina(s.player.stamina, s.player.sprinting, !st.hidden);
 }
 
 function shake() {
@@ -910,8 +1288,10 @@ function toast(kind, text) {
   el.className = `toast ${kind}`;
   el.textContent = text;
   $("feed").prepend(el);
-  setTimeout(() => el.remove(), 6000);
-  while ($("feed").children.length > 5) $("feed").lastChild.remove();
+  // Phones: 4 s each and at most 2 at a time (the screen is small).
+  const phone = document.body.classList.contains("touch");
+  setTimeout(() => el.remove(), phone ? 4000 : 6000);
+  while ($("feed").children.length > (phone ? 2 : 5)) $("feed").lastChild.remove();
 }
 
 function burst(kind, text = null, ms = 1600) {
@@ -927,7 +1307,7 @@ function showResult(s, m) {
   const score = `You ${m.score.you} : ${m.score.them} ${m.names.them}`;
   const roundWon = s.won;
   const last = m.history[m.history.length - 1];
-  const points = last ? ` This round: ${last.you}–${last.them}.` : "";
+  const points = last ? ` This round: ${last.you}:${last.them}.` : "";
   let text = (s.message ||
     (s.runners.total > 1
       ? `${s.runners.total - s.runners.caught} of ${s.runners.total} Dodgers got away.`
@@ -940,7 +1320,7 @@ function showResult(s, m) {
     $("result-emoji").textContent = won ? "🏆" : "💀";
     $("result-title").textContent = won ? "Match won!" : "Match lost!";
     $("result-text").textContent = `${text} Final score: ${score}.`;
-    $("again").textContent = host ? "Back to the lobby (R)" : "Waiting for the host…";
+    $("again").textContent = host ? label("Back to the lobby (R)", "Back to the lobby") : "Waiting for the host…";
     $("again").disabled = !host;
     $("again").dataset.action = "restart";
     $("to-menu").hidden = false;
@@ -954,7 +1334,7 @@ function showResult(s, m) {
       text += ` ${why}You switch sides: next round you are the ${ROLE_LABEL[m.next_role]}.`;
     }
     $("result-text").textContent = `${text} ${score}.`;
-    $("again").textContent = host ? "Next round now (Enter)" : "Next round soon…";
+    $("again").textContent = host ? label("Next round now (Enter)", "Next round now") : "Next round soon…";
     $("again").disabled = !host;
     $("again").dataset.action = "next";
     $("to-menu").hidden = true;
@@ -965,7 +1345,7 @@ function showResult(s, m) {
     : `${s.clock} · ${s.stats.rides} rides · walked ${s.stats.walked_m} m`;
   $("history").innerHTML = m.history
     .map((r) => `<span class="dot ${r.won ? "won" : r.you === r.them ? "" : "lost"}" ` +
-      `title="${ROLE_LABEL[r.role]} · ${r.you}–${r.them}">` +
+      `title="${ROLE_LABEL[r.role]} · ${r.you}:${r.them}">` +
       `${r.role === "dodger" ? "🏃" : "🤠"}</span>`)
     .join("");
   $("overlay").hidden = false;
@@ -1001,8 +1381,7 @@ window.addEventListener("keydown", (ev) => {
   if (ev.repeat) return;
   if (ev.code === "KeyM") { toast("info", toggleMute() ? "🔇 Sound off (M)" : "🔊 Sound on (M)"); return; }
   if (ev.code === "Escape") {
-    if (match && match.winner) quitToMenu();
-    else if (confirm("Leave the match and go back to the main menu?")) quitToMenu();
+    leaveMatch();
     return;
   }
   if (ev.code === "Enter" || ev.code === "NumpadEnter") { ev.preventDefault(); nextRound(); }
@@ -1042,7 +1421,10 @@ $("stop").addEventListener("pointerdown", (ev) => {
   if (ev.target.closest("#take-parcel")) send({ type: "use" });
 });
 // Hovering a departure draws where it goes.
+// Not on touch: a tap makes the browser fake mouse events, and the rows redrawn under the
+// finger fire more of them. Taps are handled by touch.js there.
 $("stop").addEventListener("mouseover", (ev) => {
+  if (document.body.classList.contains("touch")) { hoverLine = null; return; }
   hoverLine = ev.target.closest(".dep")?.dataset.line ?? null;
 });
 $("stop").addEventListener("mouseleave", () => { hoverLine = null; });
@@ -1051,7 +1433,7 @@ $("again").addEventListener("click", () => {
   else nextRound();
 });
 $("follow").addEventListener("click", () => setFollow(true));
-$("to-menu").addEventListener("click", quitToMenu);
+$("to-menu").addEventListener("click", () => quitToMenu());
 $("ride-toggle").addEventListener("click", () => send({ type: "use" }));
 try { $("player-name").value = localStorage.getItem("fare-dodger-name") || ""; } catch { /* */ }
 // Match length (best of 3 or 6), remembered like the name.
@@ -1068,6 +1450,40 @@ for (const button of document.querySelectorAll("#match-length [data-rounds]")) {
   button.addEventListener("click", () => pickRounds(Number(button.dataset.rounds)));
 }
 pickRounds(rounds);
+// Detail (low or high): remembered; switching reloads the page, as the map is made once.
+for (const b of document.querySelectorAll("#detail [data-detail]")) {
+  b.classList.toggle("chosen", b.dataset.detail === detail);
+  b.addEventListener("click", () => {
+    if (b.dataset.detail === detail) return;
+    playerName();   // keeps the typed name over the reload
+    const url = new URL(location.href);
+    url.searchParams.delete("detail");
+    try { localStorage.setItem(DETAIL_KEY, b.dataset.detail); } catch {
+      url.searchParams.set("detail", b.dataset.detail);   // storage is off: say it in the URL
+    }
+    location.href = url.href;
+  });
+}
+
+// ?fps=1: a small frame-rate readout (median over the last second), for tuning on a phone.
+if (new URLSearchParams(location.search).get("fps") === "1") {
+  const el = $("fps");
+  el.hidden = false;
+  const stamps = [];
+  let shown = 0;
+  const tick = (now) => {
+    requestAnimationFrame(tick);
+    stamps.push(now);
+    while (stamps.length > 1 && now - stamps[0] > 1000) stamps.shift();
+    if (now - shown < 500 || stamps.length < 3) return;
+    shown = now;
+    const gaps = stamps.slice(1).map((t, i) => t - stamps[i]).sort((a, b) => a - b);
+    const fps = 1000 / gaps[Math.floor(gaps.length / 2)];
+    const counts = town ? ` · ${town.treeCount} trees · ${town.houseCount} houses` : "";
+    el.textContent = `${fps.toFixed(0)} fps · ${detail}${counts}`;
+  };
+  requestAnimationFrame(tick);
+}
 $("play-solo").addEventListener("click", () =>
   openGame({ type: "solo", rounds, name: playerName() }));
 for (const button of document.querySelectorAll("#menu [data-size]")) {
@@ -1082,7 +1498,26 @@ $("join").addEventListener("click", () => {
 $("join-code").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("join").click(); });
 $("switch-team").addEventListener("click", () => send({ type: "team" }));
 $("start-game").addEventListener("click", () => send({ type: "start" }));
-$("leave-lobby").addEventListener("click", quitToMenu);
+$("leave-lobby").addEventListener("click", () => quitToMenu());
+$("play-here").addEventListener("click", () => {
+  const session = loadSession();
+  $("replaced").hidden = true;
+  if (!session) { goToMenu(); return; }
+  connect({ type: "resume", code: session.code, token: session.token, solo: session.solo });
+});
+// The other tab holds the seat: leave it alone (no `leave`), just forget it here.
+$("replaced-menu").addEventListener("click", () => {
+  $("replaced").hidden = true;
+  goToMenu();
+});
+$("rejoin").addEventListener("click", () => {
+  const session = loadSession();
+  if (!session) { showRejoin(); return; }
+  menuError("");
+  shownRound = null;
+  match = null;
+  connect({ type: "resume", code: session.code, token: session.token, solo: session.solo });
+});
 
 // --- round timer and countdown ------------------------------------------------------------
 
@@ -1136,7 +1571,8 @@ function renderToggle(s) {
   } else if (s.stop && s.stop.departures.length && s.player.state === "walk") {
     state = ""; title = "GET ON";
     const d = s.stop.departures[0];
-    detail = `${d.route} → ${d.headsign} · tap or E`;
+    detail = label(`${d.route} → ${d.headsign} · tap or E`,
+      `${d.route} → ${d.headsign} · tap`);
   }
   el.hidden = state === null || s.status !== "running";
   if (el.hidden) return;
@@ -1319,10 +1755,12 @@ function edgeArrow(el, pointer, label, target, s) {
   if (!target) { el.hidden = true; return; }
   const box = map.getContainer().getBoundingClientRect();
   // The frame the arrow runs along: clear of the top bar and the bottom controls.
-  const left = 60;
-  const right = box.width - 60;
-  const top = 110;
-  const bottom = box.height - 120;
+  // On touch the frame follows the measured overlays (the map padding).
+  const pad = touch?.padding();
+  const left = pad ? pad.left + 34 : 60;
+  const right = box.width - (pad ? pad.right + 34 : 60);
+  const top = pad ? pad.top + 34 : 110;
+  const bottom = box.height - (pad ? pad.bottom + 34 : 120);
   // On screen? Zoomed in and tilted, a far point can lie beyond the horizon, where
   // project() returns nonsense; projecting back and comparing catches that.
   const p = map.project(lngLat(target));

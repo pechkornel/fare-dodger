@@ -175,9 +175,9 @@ def test_a_two_v_two_match_scores_points(world: World) -> None:
 
 
 def app(world: World, **limits: Any) -> TestClient:
-    return TestClient(
-        create_app([District("Fixture", world)], LiveConfig(seed=5), Limits(**limits))
-    )
+    game = create_app([District("Fixture", world)], LiveConfig(seed=5), Limits(**limits))
+    # A private peer, like the tunnel container: its CF-Connecting-IP header is believed.
+    return TestClient(game, client=("172.18.0.3", 50000))
 
 
 def until(ws: Any, kind: str) -> dict[str, Any]:
@@ -274,6 +274,7 @@ def test_idle_rooms_close_and_health(world: World) -> None:
     with app(world, idle_s=0.3) as client:
         with client.websocket_connect("/ws") as ws:
             ws.send_json({"type": "solo"})
+            assert ws.receive_json()["type"] == "welcome"
             # Standing still is playing: a match gets five times as long (1.5 s here).
             started = time.monotonic()
             while time.monotonic() - started < 0.6:
@@ -287,15 +288,18 @@ def test_idle_rooms_close_and_health(world: World) -> None:
 
 
 def test_rooms_pick_a_quick_or_a_long_match(world: World) -> None:
-    client = TestClient(create_app([District("X", world)], LiveConfig(seed=1)))
+    # Closed sockets hold their seat for a while, so lift the per-address cap here.
+    client = app(world, max_per_ip=20)
     for rounds, target in ((3, 2), (6, 4), (10, 4), (None, 4)):  # others: the long match
         with client.websocket_connect("/ws") as ws:
             ws.send_json({"type": "solo", "role": "dodger", "rounds": rounds})
+            assert ws.receive_json()["type"] == "welcome"
             first = ws.receive_json()
             assert first["match"]["regulation"] == (rounds if rounds in (3, 6) else 6)
             assert first["match"]["target"] == target
         with client.websocket_connect("/ws") as ws:
             ws.send_json({"type": "create", "size": 2, "rounds": rounds})
+            assert ws.receive_json()["type"] == "welcome"
             lobby = ws.receive_json()
             assert lobby["rounds"] == (rounds if rounds in (3, 6) else 6)
 
