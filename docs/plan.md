@@ -121,12 +121,12 @@ Inspector strategy (200 games each):
 
 | Variant | vs best Inspectors |
 |---|---:|
-| v0 rules | 76.0% [70–81%] |
-| `reveal_modes=true` | 57.0% [50–64%] |
-| `reveal_every=2` | 39.0% [33–46%] |
-| `n_inspectors=4` | 71.0% [64–77%] |
-| `reveal_modes=true` + `reveal_every=2` | **46.5% [40–53%]** |
-| `n_inspectors=4` + `reveal_modes=true` | 48.5% [42–55%] |
+| v0 rules | 76.0% [70 to 81%] |
+| `reveal_modes=true` | 57.0% [50 to 64%] |
+| `reveal_every=2` | 39.0% [33 to 46%] |
+| `n_inspectors=4` | 71.0% [64 to 77%] |
+| `reveal_modes=true` + `reveal_every=2` | **46.5% [40 to 53%]** |
+| `n_inspectors=4` + `reveal_modes=true` | 48.5% [42 to 55%] |
 
 The suggested v1 rules are mode reveals plus a position reveal every 2nd round, which is on
 the 45% target with 3 Inspectors. The v0 defaults are unchanged in 0.1.0.
@@ -134,7 +134,7 @@ the 45% target with 3 Inspectors. The v0 defaults are unchanged in 0.1.0.
 ### Rerunning the rule-variant simulations
 Run these from the repository root. They need the downloaded feed (`uv run fare-dodger
 download`). Each run is 200 games with 4 workers and the default base seed 42, and takes
-about 1–2 minutes, so all 12 take about 15–25 minutes. Output goes to
+about 1 to 2 minutes, so all 12 take about 15 to 25 minutes. Output goes to
 `results/rules/<variant>-<inspectors>/` (gitignored), and the same command gives
 byte-identical results.
 
@@ -257,7 +257,7 @@ These were open questions; the owner chose the defaults below.
    replaces the feed and drops that date, the build fails with a message saying to set a new
    date. Published results name the feed version they used.
 5. **Station splits: obvious ones fixed by hand.** `configs/station_overrides.toml` merges 12
-   of the 14 residual splits (one interchange each, 150–290 m apart). "Bajza utca" (486 m)
+   of the 14 residual splits (one interchange each, 150 to 290 m apart). "Bajza utca" (486 m)
    and "Tímár utca" (323 m) stay split. The network drops from 434 to 421 nodes. See the ADR
    0001 addendum.
 6. **PR workflow.** PRs are merged by Claude (merge commits) once CI is green on ubuntu and
