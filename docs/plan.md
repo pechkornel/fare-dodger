@@ -5,7 +5,8 @@ BKK network. Phase 1 covers the rules engine, transit routing, bots and simulati
 UI yet. This file holds the approved plan and the current status. Decisions with lasting
 consequences are recorded in [`decisions/`](decisions/).
 
-*Last updated: 2026-10-28 (phase 1 released as v0.1.0; the online live game as v0.2.0)*.
+*Last updated: 2026-11-29 (phase 1 released as v0.1.0; the online live game as v0.2.0; 0.3.0
+with Tags and the first minute, from the overnight run)*.
 
 ## Status at a glance
 
@@ -231,6 +232,34 @@ comes later; the first prototype uses one district on real map tiles. See ADR 00
   `balance --mode tags`, and Tags as the default mode (`feat/tags`, ADR 0021). Balance is
   below target: the bot Dodger side wins 37% against an aim of 50%; the owner picks the next
   step (bot constants, `tags_to_win = 1`, or a longer round).
+
+#### Overnight run, 2026-11-29 (on `overnight/2026-11-29`)
+One run, four features, all merged. The report is in
+[`overnight/REPORT-2026-11-29.md`](overnight/REPORT-2026-11-29.md), with the log in
+[`overnight/LOG.md`](overnight/LOG.md).
+
+- Done. Housekeeping: the 0.3.0 release notes, and the deployment fix for the tunnel.
+  `GAME_BIND` defaults to `127.0.0.1`, the tunnel has a fixed address (`TUNNEL_IP`) on
+  `GAME_SUBNET`, and that address is the only trusted proxy by default. Plus IPv6 /64 grouping
+  and a rate limit on resume and leave.
+- Done. View bugs in the 3D town: trees off water, roads, rail and houses; names above the
+  town; the underground metro dashed; straight hops over water rerouted over bridges; a shorter
+  desktop toast stack (`docs/design/view-bugs.md`).
+- Done. Tags mode, now the default: spots to tag and scrub, tag money, bots, a hold button on
+  touch, `balance --mode tags` (ADR 0021). Balance is still below its aim: the bot Dodger side
+  wins 37% against 50%. The owner picks the next lever.
+- Done. The first minute of a Tags round: a tracker, one action button (Space on desktop),
+  alerts, lettered beacons, a suggested route, a start banner with a fly-over, a 60 second
+  tutorial, how to play cards and a round-end recap (ADR 0022).
+- Next (from the backlog, most valuable first, see `overnight/BACKLOG.md`):
+  1. Decide the Tags balance: sweep the bot constants, `tags_to_win = 1`, or a longer round.
+  2. Playtest Tags with people: the first minute, the tutorial numbers and "hold to scrub" (not
+     yet seen in a browser).
+  3. Set the game image tag in `compose.yaml` to the current version (it says 0.2.0).
+  4. Rate limiter: refuse new keys when full, and count only failed resume attempts.
+  5. View sweep for the other 15 districts, and the two districts drawn bigger than their OSM
+     layers.
+  6. Tags minimap: centre and zoom on the spot area.
 
 ### Next (phase 1 follow-ups)
 1. Decide whether to adopt the suggested v1 rules (`reveal_modes = true`, `reveal_every = 2`)
