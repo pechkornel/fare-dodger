@@ -110,8 +110,9 @@ test("normalizeMode defaults to tags", () => {
 test("bankText", () => {
   assert.equal(bankText(null), "");
   assert.equal(bankText({ bank: 1200, earned: null }), "Bank 1200 Ft");
-  assert.equal(bankText({ bank: 1200, earned: 300 }), "Bank 1200 Ft (+300 this round)");
-  assert.equal(bankText({ bank: 0, earned: 0 }), "Bank 0 Ft (+0 this round)");
+  assert.equal(bankText({ bank: 1200, earned: 300 }), "Bank 1200 Ft · +300 this round");
+  assert.equal(bankText({ bank: 800, earned: -100 }), "Bank 800 Ft · -100 this round");
+  assert.equal(bankText({ bank: 0, earned: 0 }), "Bank 0 Ft · +0 this round");
 });
 
 test("planText names the goal for each role", () => {

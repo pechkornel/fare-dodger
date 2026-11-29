@@ -67,11 +67,12 @@ export function normalizeMode(value) {
   return value === "classic" ? "classic" : "tags";
 }
 
-// Pure: the bank line for the result screen, or "" outside Tags. `money` is Match view "money".
+// Pure: the bank line for the result screen, or "" outside Tags. `money` is Match view "money"
+// ({bank, earned}); the server sends the round pay and tag bonus as one total, so no split here.
 export function bankText(money) {
   if (!money) return "";
   const earned = money.earned == null ? ""
-    : ` (${money.earned >= 0 ? "+" : ""}${money.earned} this round)`;
+    : ` · ${money.earned >= 0 ? "+" : ""}${money.earned} this round`;
   return `Bank ${money.bank} Ft${earned}`;
 }
 

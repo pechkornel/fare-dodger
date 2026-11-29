@@ -1431,7 +1431,8 @@ function showResult(s, m) {
       `${s.stats.fines} fines · walked ${s.stats.walked_m} m`
     : `${s.clock} · ${s.stats.rides} rides · walked ${s.stats.walked_m} m`;
   const bank = bankText(m.money);
-  if (bank) $("result-stats").textContent += ` · ${bank}`;
+  $("result-bank").textContent = bank;
+  $("result-bank").hidden = !bank;
   $("history").innerHTML = m.history
     .map((r) => `<span class="dot ${r.won ? "won" : r.you === r.them ? "" : "lost"}" ` +
       `title="${ROLE_LABEL[r.role]} · ${r.you}:${r.them}">` +
