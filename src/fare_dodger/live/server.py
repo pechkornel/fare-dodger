@@ -36,7 +36,7 @@ while playing (not to a player who is away). Errors arrive as ``{"type": "error"
 
 Safety caps (environment variables, for a public server): at most ``FARE_DODGER_MAX_MATCHES``
 rooms at once (20), at most ``FARE_DODGER_MAX_MATCHES_PER_IP`` rooms per client address (2;
-behind Cloudflare the ``CF-Connecting-IP`` header, believed only from a peer inside
+an IPv6 address counts by its /64; behind Cloudflare the ``CF-Connecting-IP`` header, believed only from a peer inside
 ``FARE_DODGER_TRUSTED_PROXIES``: loopback and private ranges by default), and a room
 closes when its last player leaves or after ``FARE_DODGER_IDLE_S`` seconds (120) without
 input from anyone; five times that while a match is being played, since standing still is
@@ -128,6 +128,18 @@ def parse_ip(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     return ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped else ip
 
 
+def address_key(text: str) -> str:
+    """What the per-address cap counts: an IPv4 address as is, an IPv6 address by its /64
+    (one subscriber gets a whole /64, so single addresses would dodge the cap), an
+    IPv4-mapped one as its IPv4 address; anything unparsable (``"?"``) unchanged."""
+    ip = parse_ip(text)
+    if ip is None:
+        return text
+    if isinstance(ip, ipaddress.IPv6Address):
+        return str(ipaddress.ip_network((ip, 64), strict=False))
+    return str(ip)
+
+
 def client_ip(headers: Mapping[str, str], peer: str | None, trusted: Sequence[IPNetwork]) -> str:
     """The address a connection counts as: ``CF-Connecting-IP`` when the peer is a trusted
     proxy and the header holds an address, else the peer itself (``"?"`` when unknown)."""
@@ -212,6 +224,7 @@ class Member:
     pid: str
     name: str
     ws: WebSocket
+    #: The grouped address key (see ``address_key``), not the raw socket address.
     ip: str
     team: int
     #: Secret that proves a returning socket is this player (sent once, in ``welcome``).
@@ -220,7 +233,7 @@ class Member:
     away_since: float | None = None
     #: The ``welcome`` has been sent: only then do lobby and snapshot messages follow.
     welcomed: bool = False
-    #: The address that created or joined the room, the one the per-address cap counts. A
+    #: The address key that created or joined the room, the one the per-address cap counts. A
     #: resume changes ``ip`` (the phone moved) but never this.
     origin_ip: str = ""
 
@@ -738,7 +751,9 @@ def create_app(
     @app.websocket("/ws")
     async def play(ws: WebSocket) -> None:
         await ws.accept()
-        ip = client_ip(ws.headers, ws.client.host if ws.client else None, caps.trusted_proxies)
+        ip = address_key(
+            client_ip(ws.headers, ws.client.host if ws.client else None, caps.trusted_proxies)
+        )
         pid = secrets.token_hex(6)
         role = ws.query_params.get("role")
         try:

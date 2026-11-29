@@ -10,6 +10,7 @@ from fare_dodger.live.match import District
 from fare_dodger.live.server import (
     DEFAULT_TRUSTED_PROXIES,
     Limits,
+    address_key,
     client_ip,
     create_app,
     parse_networks,
@@ -133,3 +134,43 @@ def test_the_server_ignores_the_header_from_an_untrusted_peer(world: World) -> N
         with client.websocket_connect("/ws", headers=two) as second:
             second.send_json({"type": "create", "size": 1, "name": "Bob"})
             assert "already in 1 games" in second.receive_json()["message"]
+
+
+@pytest.mark.parametrize(
+    ("text", "key"),
+    [
+        ("203.0.113.7", "203.0.113.7"),
+        ("2001:db8:1:2::1", "2001:db8:1:2::/64"),
+        ("2001:db8:1:2:ffff::9", "2001:db8:1:2::/64"),
+        ("2001:db8:1:3::1", "2001:db8:1:3::/64"),
+        ("::ffff:203.0.113.7", "203.0.113.7"),
+        ("::1", "::/64"),
+        ("?", "?"),
+        ("testclient", "testclient"),
+    ],
+)
+def test_address_key_groups_ipv6_by_its_64(text: str, key: str) -> None:
+    assert address_key(text) == key
+
+
+def _create_status(client: TestClient, header: str) -> str:
+    """``welcome`` or the refusal message of a ``create`` that claims ``header`` as its address."""
+    with client.websocket_connect("/ws", headers={"cf-connecting-ip": header}) as ws:
+        ws.send_json({"type": "create", "size": 1, "name": "P"})
+        msg = ws.receive_json()
+        return str(msg.get("message", msg["type"]))
+
+
+def test_the_cap_counts_an_ipv6_client_by_its_64(world: World) -> None:
+    app = create_app([District("X", world)], LiveConfig(seed=1), Limits(max_per_ip=1))
+    with TestClient(app, client=("172.18.0.3", 5000)) as client:
+        assert _create_status(client, "2001:db8:1:2::1") == "welcome"
+        assert "already in 1 games" in _create_status(client, "2001:db8:1:2::2")
+        assert _create_status(client, "2001:db8:1:3::1") == "welcome"
+
+
+def test_the_cap_treats_an_ipv4_mapped_address_as_the_ipv4_one(world: World) -> None:
+    app = create_app([District("X", world)], LiveConfig(seed=1), Limits(max_per_ip=1))
+    with TestClient(app, client=("172.18.0.3", 5000)) as client:
+        assert _create_status(client, "203.0.113.7") == "welcome"
+        assert "already in 1 games" in _create_status(client, "::ffff:203.0.113.7")
