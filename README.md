@@ -5,10 +5,11 @@ A hidden-movement chase game played on the **real Budapest public transport time
 **Inspectors** for 12 rounds. Every round is 10 minutes of real weekday service: metro,
 tram, trolleybus and the main bus lines inside the inner districts.
 
-> **Status:** 0.2.0. Phase 1 is the engine: GTFS ingestion, a playable station network, a
+> **Status:** 0.3.0. Phase 1 is the engine: GTFS ingestion, a playable station network, a
 > self-written RAPTOR router, the rules engine, bots and a deterministic simulation runner.
 > Phase 2 is the live game: a real-time browser game in 3D, played online in teams (1v1 to
-> 3v3, bots fill the empty places) and ready to self-host with Docker.
+> 3v3, bots fill the empty places) and ready to self-host with Docker. It has two modes:
+> Tags (the default) and Classic.
 
 ## The game (v0 rules, all configurable)
 
@@ -46,7 +47,8 @@ uv run fare-dodger play --open         # http://127.0.0.1:8000/ (uses configs/li
 ```
 
 A fast, cartoony real-time game on real timetables, played online as a **match** between two
-teams, CS-style.
+teams, CS-style. The default mode is **Tags** ([see below](#tags-mode)). The bullets here
+describe **Classic**, the catch-or-escape game.
 - **Playing together:** the menu offers **Play solo** (you against bots), **Create a game**
   (1v1, 2v2 or 3v3) and **Join a game** by its 4-letter code. In the lobby, players join the
   smaller team and can switch. The host starts the match whenever they like: empty places are
@@ -178,12 +180,17 @@ See [ADR 0022](docs/decisions/0022-first-minute.md).
 After changing a rule, measure it:
 
 ```sh
-uv run fare-dodger balance            # every variant in configs/balance.toml
+uv run fare-dodger balance                  # the config's mode (Tags): configs/balance-tags.toml
+uv run fare-dodger balance --mode classic   # Classic variants: configs/balance.toml
+uv run fare-dodger balance --mode tags      # Tags variants: configs/balance-tags.toml
 uv run fare-dodger balance --rounds 200 --district "Inner Pest" --only "ping_every_s=240"
-uv run fare-dodger balance --mode tags   # Tags variants, configs/balance-tags.toml
 ```
 
-Each variant in [`configs/balance.toml`](configs/balance.toml) changes rules from
+`--mode classic` or `--mode tags` picks the rule family and its variants file. Without
+`--mode`, the mode comes from `configs/live.toml` (Tags).
+
+Each variant in [`configs/balance.toml`](configs/balance.toml) (Classic) or
+[`configs/balance-tags.toml`](configs/balance-tags.toml) (Tags) changes rules from
 `configs/live.toml`. A `[sweep]` lists values for one rule at a time, and a `[[variant]]`
 names a combination. Every variant plays the same bot-only rounds in parallel, on four
 districts at the live random start times. In each round two Dodgers face the bot Bounty
@@ -192,6 +199,11 @@ sees. The ranking aims for the bot Dodger to escape 45% of rounds, about as ofte
 by night, and for standing still to lose. The report is written to
 `results/balance/summary.md`, with every round in `rounds.csv`
 ([ADR 0019](docs/decisions/0019-balance-sprees.md)).
+
+The Tags balance is below its aim: the bot Dodger side wins 37% of rounds against a 50% aim
+(95% interval 31 to 43%). Details and the options left are in
+[ADR 0021](docs/decisions/0021-tags-mode.md) and
+[`docs/overnight/tags-balance.md`](docs/overnight/tags-balance.md).
 
 Every command takes `-c configs/default.toml`, which documents every network and rule
 setting. `--rule key=value` overrides a single rule for a simulation. The config pins the
@@ -214,7 +226,12 @@ docker compose --profile tunnel up -d   # also start cloudflared
 docker compose logs -f game
 ```
 
-Set `GAME_BIND=0.0.0.0` in `.env` to play from other machines on your network.
+The game listens on `127.0.0.1` by default (`GAME_BIND`), so only this machine and the tunnel
+reach it. Before the first `docker compose up`, check that `GAME_SUBNET` (default 10.213.77.0/24)
+does not overlap a Docker network already on the host (`docker network ls`, then
+`docker network inspect <name>`). To play from other machines on your network, set
+`GAME_BIND=0.0.0.0` in `.env` and run `docker compose up -d` again. This is also the rollback if
+you relied on the old LAN address: set `GAME_BIND=0.0.0.0` and restart.
 
 - **First start:** the game downloads the BKK feed (62 MB) and builds the first district.
   Then it downloads the other districts' OpenStreetMap streets, buildings, cafés and water in
@@ -258,8 +275,8 @@ Set `GAME_BIND=0.0.0.0` in `.env` to play from other machines on your network.
 
   `CF-Connecting-IP` is believed only when the connection comes from a trusted proxy. In
   compose the tunnel container has a fixed address (`TUNNEL_IP`), and only that address is
-  trusted. A connection through the published port arrives from the Docker gateway, so it
-  counts by that address and cannot set the header. Outside compose the code default trusts
+  trusted. A connection through the published port does not come from `TUNNEL_IP`, so it counts
+  by its own address and cannot set the header. Outside compose the code default trusts
   loopback and private ranges; there, anything that reaches the game from a private address
   (another container, a machine on your local network) could send the header itself and dodge
   the per-address cap, so narrow `FARE_DODGER_TRUSTED_PROXIES` to your proxy.
@@ -335,13 +352,16 @@ that to 46.5%, close to the 45% balance target.
 ## Development
 
 ```sh
-uv run pytest                 # offline; uses a hand-made GTFS fixture
+uv run pytest -q              # offline; uses a hand-made GTFS fixture
+node --test "tests/js/*.test.mjs"   # front-end tests (Node's built-in runner, no npm install)
 uv run ruff check && uv run ruff format --check && uv run mypy
 uv run pre-commit install     # ruff, mypy and hygiene hooks on commit
 ```
 
 - The tests include a hypothesis property test comparing RAPTOR with a brute-force Dijkstra
   oracle, and a check that the Inspectors' belief never loses the true Dodger.
+- `tests/js` holds the tests for the browser code. Pass the glob, not the directory: on Node 25,
+  `node --test tests/js/` fails. Quote the glob so every shell passes it through unchanged.
 - Tests marked `realdata` compare against the real feed and are skipped when it has not been
   downloaded.
 - CI runs on Ubuntu and Windows. `.gitattributes` enforces LF line endings.
