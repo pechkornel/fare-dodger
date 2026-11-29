@@ -705,7 +705,10 @@ body.touch.tags #tag-line { top: calc(var(--strip-bottom) + 8px); left: calc(52p
   text-overflow: ellipsis; max-width: calc(100vw - 52px - 128px - var(--sal) - var(--sar)); }
 body.touch.tags #feed { top: calc(var(--strip-bottom) + 44px); }
 body.touch #tag-hint { display: none; }
-body.touch #countdown.plan { inset: 36dvh auto auto 50%; max-width: calc(100vw - 24px); }
+body.touch #countdown.plan { inset: calc(var(--strip-bottom) + 44px) auto auto 50%;
+  max-width: calc(100vw - 24px); }
+body.touch #countdown.plan .number { font-size: 40px; -webkit-text-stroke: 3px var(--ink);
+  text-shadow: 3px 3px 0 var(--ink); }
 body.touch #countdown.plan .what { white-space: normal; text-align: center; font-size: 14px; }
 
 /* Banners fit 390 px. */
@@ -792,6 +795,7 @@ body.touch .big-emoji { font-size: 52px; }
   body.touch.tags #tag-line { top: calc(var(--sat) + 66px); left: calc(352px + var(--sal));
     max-width: calc(100vw - 352px - 320px - var(--sal) - var(--sar)); }
   body.touch.tags #feed { top: calc(var(--sat) + 102px); }
+  body.touch #countdown.plan { inset: calc(var(--sat) + 102px) auto auto 50%; }
   body.touch #minimap, .mini-icon { right: auto; left: calc(12px + var(--sal)); }
   body.touch .maplibregl-ctrl-bottom-right { left: calc(132px + var(--sal)); }
   /* Sheet: a column on the right, above sprint and the ride toggle. */
