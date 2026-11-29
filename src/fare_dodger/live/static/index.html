@@ -66,6 +66,12 @@
   <!-- Tags only: short alert banners under the top bar (they never take input). -->
   <div id="alert" role="status" aria-live="polite" hidden></div>
 
+  <!-- Guided first round only: what to do next, with a way out. -->
+  <div id="coach" class="panel" role="status" aria-live="polite" hidden>
+    <span id="coach-text"></span>
+    <button id="coach-skip" type="button">Skip</button>
+  </div>
+
   <!-- Tags only: the four spots A to D under the round timer, and what holding Q would do. -->
   <div id="tag-line" class="panel" hidden></div>
   <div id="tag-hint" class="panel" hidden></div>
@@ -189,6 +195,7 @@
           <button type="button" class="length" data-detail="high">High</button>
         </div>
         <button type="button" id="play-solo">🎮 Play solo against bots</button>
+        <button type="button" id="play-tutorial" class="secondary">Tutorial: your first round</button>
         <div class="menu-row">
           <span>Create a game</span>
           <button type="button" class="size" data-size="1">1v1</button>

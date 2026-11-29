@@ -971,3 +971,16 @@ body.touch .big-emoji { font-size: 52px; }
   body.touch #overlay .card { padding-top: 10px; }
   body.touch #overlay #again, body.touch #overlay #to-menu { width: auto; min-width: 46%; }
 }
+
+/* --- Guided first round: the coach prompt ---------------------------------------------- */
+#coach { position: absolute; top: 286px; left: 50%; transform: translateX(-50%); z-index: 1120;
+  display: flex; align-items: center; gap: 12px; max-width: min(520px, calc(100vw - 24px));
+  padding: 8px 12px 8px 16px; font-weight: 700; font-size: 16px; background: var(--sun); }
+#coach[hidden], #coach-text[hidden] { display: none; }
+#coach button { margin: 0; padding: 4px 12px; font-size: 13px; background: var(--paper);
+  color: var(--ink); flex: none; }
+body.in-menu #coach { display: none; }
+body.touch #coach { top: auto; left: auto; transform: none; right: calc(12px + var(--sar));
+  bottom: calc(104px + var(--sab)); width: 190px; flex-direction: column; align-items: stretch;
+  gap: 6px; padding: 8px 10px; font-size: 13px; }
+body.touch #coach button { align-self: flex-end; }

@@ -5,7 +5,7 @@ import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
 import { bankText, holdChanged, holdHint, normalizeMode, pingEvery,
   roundStarted, spotStyle, spreadPoints } from "./tags-core.js";
-import { flyPlan, startBanner } from "./intro-core.js";
+import { coachStep, flyPlan, markTutorialDone, startBanner, tutorialDone } from "./intro-core.js";
 import { bestAction } from "./action-core.js";
 import { ALERT_MS, alertFor, nextAlert, pickAlert } from "./alerts-core.js";
 import { trackerModel } from "./tracker-core.js";
@@ -59,6 +59,7 @@ const keys = { up: false, down: false, left: false, right: false, sprint: false 
 const last = { money: null, tickets: null };
 // Camera: zoom eases towards cam.zoom, the tilt follows the zoom, and the centre follows you.
 const cam = { zoom: START_ZOOM, target: null };
+let tutorialRoom = false; // the room is a guided first round
 let cinematic = null;    // the plan-phase fly-over in progress ({ timer }), or null
 let flownRound = null;   // round whose fly-over has been played (or skipped)
 
@@ -959,6 +960,8 @@ function render(s) {
   cam.target = s.player.pos;
   if (s.mode === "tags" && s.plan) startFlyOver(s, match.round);
   else endFlyOver();
+  tutorialRoom = inTutorial(s);
+  renderCoach(s);
   if (match.round_over && shownRound !== match.round) showResult(s, match);
   if (match.round_over && s.room && s.room.loading) {
     $("again").textContent = "Loading the next district…";
@@ -1592,6 +1595,24 @@ function showResult(s, m) {
         ? `You gave the Bounty Hunters the slip with ${s.stats.money} Ft left in your pocket.`
         : "The Dodger got away.")) + points;
   const host = s.room ? s.room.host : true;
+  if (inTutorial(s)) {
+    // The tutorial has no match winner: the overlay comes from the round result.
+    const won = s.won === true || s.status === "tagged";
+    $("result-emoji").textContent = won ? "🎉" : "🚨";
+    $("result-title").textContent = "Tutorial done!";
+    $("result-text").textContent = won
+      ? "You tagged the spot. Now try a real match against bots."
+      : "Not this time. Play a real match to try again.";
+    $("again").textContent = "Play a real match";
+    $("again").disabled = false;
+    $("again").dataset.action = "tutorial";
+    $("to-menu").hidden = false;
+    $("result-stats").textContent = "";
+    $("result-bank").hidden = true;
+    $("history").innerHTML = "";
+    $("overlay").hidden = false;
+    return;
+  }
   if (m.winner) {
     const won = m.winner === "you";
     $("result-emoji").textContent = won ? "🏆" : "💀";
@@ -1632,7 +1653,8 @@ function showResult(s, m) {
 }
 
 function nextRound() {
-  if (match && match.winner) restart();
+  if (tutorialRoom) leaveTutorialForMatch();
+  else if (match && match.winner) restart();
   else send({ type: "next" });
 }
 
@@ -1721,7 +1743,8 @@ $("stop").addEventListener("mouseover", (ev) => {
 });
 $("stop").addEventListener("mouseleave", () => { hoverLine = null; });
 $("again").addEventListener("click", () => {
-  if ($("again").dataset.action === "restart") restart();
+  if ($("again").dataset.action === "tutorial") leaveTutorialForMatch();
+  else if ($("again").dataset.action === "restart") restart();
   else nextRound();
 });
 $("follow").addEventListener("click", () => setFollow(true));
@@ -1752,6 +1775,7 @@ function pickMode(m) {
     b.classList.toggle("chosen", b.dataset.mode === gameMode);
   }
   try { localStorage.setItem(MODE_KEY, gameMode); } catch { /* */ }
+  $("play-tutorial").hidden = gameMode !== "tags";
 }
 for (const button of document.querySelectorAll("#mode-row [data-mode]")) {
   button.addEventListener("click", () => pickMode(button.dataset.mode));
@@ -1791,8 +1815,53 @@ if (new URLSearchParams(location.search).get("fps") === "1") {
   };
   requestAnimationFrame(tick);
 }
-$("play-solo").addEventListener("click", () =>
-  openGame({ type: "solo", rounds, mode: gameMode, name: playerName() }));
+// --- Tags: the guided first round (3.7) ---------------------------------------------------
+
+const tutorialStore = (() => { try { return localStorage; } catch { return null; } })();
+let tutorialSeen = false;   // done in memory, for when storage is off (once per page load)
+const isTutorialDone = () => tutorialSeen || tutorialDone(tutorialStore);
+function finishTutorial() {
+  tutorialSeen = true;
+  markTutorialDone(tutorialStore);
+}
+const startTutorial = () =>
+  openGame({ type: "solo", mode: "tags", tutorial: true, name: playerName() });
+const startNormalSolo = () =>
+  openGame({ type: "solo", rounds, mode: gameMode, name: playerName() });
+
+// Leaves the tutorial room and opens a normal Tags solo (Skip, "Play a real match").
+async function leaveTutorialForMatch() {
+  finishTutorial();
+  quitToMenu();
+  await startNormalSolo();
+}
+
+const inTutorial = (s) => !!s?.room?.tutorial;
+let coachKey = "";
+function renderCoach(s) {
+  const el = $("coach");
+  const tutorial = inTutorial(s) && s.mode === "tags" && !!s.tags;
+  const over = !!s.status && s.status !== "running";
+  // The round ends the tutorial, whatever the result (the match winner stays null). The
+  // result overlay takes over from the prompt.
+  if (tutorial && over) finishTutorial();
+  const on = tutorial && !over;
+  el.hidden = !on;
+  if (!on) { coachKey = ""; return; }
+  const text = coachStep(s, currentAction, document.body.classList.contains("touch"));
+  $("coach-text").hidden = !text;
+  if (text !== coachKey) {
+    coachKey = text;
+    $("coach-text").textContent = text;
+  }
+}
+
+$("coach-skip").addEventListener("click", () => { leaveTutorialForMatch(); });
+$("play-tutorial").addEventListener("click", startTutorial);
+$("play-solo").addEventListener("click", () => {
+  if (gameMode === "tags" && !isTutorialDone()) startTutorial();
+  else startNormalSolo();
+});
 for (const button of document.querySelectorAll("#menu [data-size]")) {
   button.addEventListener("click", () =>
     openGame({ type: "create", size: Number(button.dataset.size), rounds, mode: gameMode,
