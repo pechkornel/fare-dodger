@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -148,3 +150,12 @@ def test_event_queue_is_capped_for_a_player_who_never_drains(world: World) -> No
         assert len(events) == 50
     assert game.humans["d"].events[-1].text == "a499"
     assert game.humans["h"].events[-1].text == "b499"
+
+
+# 8. index.html attributes are separated ------------------------------------------------
+
+
+def test_index_html_attributes_are_separated_by_a_space() -> None:
+    html = Path("src/fare_dodger/live/static/index.html").read_text(encoding="utf-8")
+    assert re.findall(r'"[A-Za-z-]+="', html) == []
+    assert re.findall(r'<[^>]*="[^"]*"[A-Za-z-]+=', html) == []
