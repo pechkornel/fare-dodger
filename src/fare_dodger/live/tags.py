@@ -139,16 +139,18 @@ class TagBoard:
             dodgers = [h for h in here if h.dodger]
             hunters = [h for h in here if not h.dodger]
 
+            if s.state in (SpotState.OPEN, SpotState.TAGGING) and s.scrubbed_ago_s is not None:
+                # The scrubbed clock runs on while a tag is under way, so hunters (who see a
+                # tagging spot as open) cannot tell it from the label running out.
+                s.scrubbed_ago_s += real_dt
+                if s.scrubbed_ago_s >= cfg.tag_scrubbed_real_s:
+                    s.scrubbed_ago_s = None
+
             if s.state is SpotState.OPEN:
-                if s.scrubbed_ago_s is not None:
-                    s.scrubbed_ago_s += real_dt
-                    if s.scrubbed_ago_s >= cfg.tag_scrubbed_real_s:
-                        s.scrubbed_ago_s = None
                 if dodgers:
                     first = dodgers[0]
                     s.state = SpotState.TAGGING
                     s.holder, s.holder_name, s.progress_s = first.key, first.name, 0.0
-                    s.scrubbed_ago_s = None
                     emit(s, "tag_started", first.key, first.name)
 
             elif s.state is SpotState.TAGGING and not any(h.key == s.holder for h in dodgers):
@@ -161,6 +163,7 @@ class TagBoard:
                 s.progress_s += real_dt
                 if s.progress_s >= cfg.tag_hold_real_s:
                     s.state = SpotState.WET
+                    s.scrubbed_ago_s = None
                     s.wet_left_s = cfg.tag_wet_real_s
                     s.tagger, s.tagger_name = s.holder, s.holder_name
                     s.holder, s.holder_name, s.progress_s = None, None, 0.0

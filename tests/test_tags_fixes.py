@@ -62,3 +62,32 @@ def test_snapshot_carries_the_ping_interval_of_its_own_mode(world: World) -> Non
     classic = LiveGame(world, LiveConfig(inspected_share=0.0), seed=1)
     assert tags.snapshot()["ping_every_s"] == 600
     assert classic.snapshot()["ping_every_s"] == 120
+
+
+# 2. the scrubbed window does not reveal a tag --------------------------------------------
+
+
+def scrubbed_game(world: World) -> LiveGame:
+    game = game_with(world, ["d"], ["h"])
+    hold_at_a(game, "d", 3.5)
+    leave(game, "d")
+    hold_at_a(game, "h", 3.5)
+    leave(game, "h")
+    return game
+
+
+def test_hunter_view_is_the_same_with_and_without_a_tag_in_the_scrubbed_window(
+    world: World,
+) -> None:
+    plain = scrubbed_game(world)
+    busy = scrubbed_game(world)
+    assert busy.snapshot("h")["tags"]["spots"][0]["state"] == "scrubbed"
+    for what, seconds in [("tag", 1.0), ("away", 1.0), ("wait", 1.0), ("wait", 2.0), ("wait", 1.0)]:
+        if what == "tag":
+            hold_at_a(busy, "d", seconds)
+        else:
+            if what == "away":
+                leave(busy, "d")
+            busy.step(real(seconds))
+        plain.step(real(seconds))
+        assert busy.snapshot("h")["tags"]["spots"] == plain.snapshot("h")["tags"]["spots"]

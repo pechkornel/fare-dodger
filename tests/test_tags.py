@@ -229,9 +229,10 @@ def test_scrubbed_spot_can_be_tagged_again() -> None:
     s = b.spot("A")
     assert s.state is SpotState.OPEN
     ev = b.step(1.0, [dodger(A, "r1")])
-    assert kinds(ev) == ["tag_started"] and s.scrubbed_ago_s is None
+    # The scrubbed clock keeps running while the tag is under way (hunters must not see it stop).
+    assert kinds(ev) == ["tag_started"] and s.scrubbed_ago_s == 1.0
     ev = b.step(2.0, [dodger(A, "r1")])
-    assert kinds(ev) == ["tag_done"] and s.tagger == "r1"
+    assert kinds(ev) == ["tag_done"] and s.tagger == "r1" and s.scrubbed_ago_s is None
 
 
 def test_scrubbed_label_fades() -> None:
