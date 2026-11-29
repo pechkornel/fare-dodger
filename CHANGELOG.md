@@ -33,7 +33,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   could send the header and dodge the per-address room cap. Unset or empty means the
   default list; `none` trusts nobody.
 - Live game server: number settings (room caps, idle limit, seat holds) must be positive
-  and finite. Empty means the default; anything else fails at startup.
+  and finite, and the room caps whole numbers. Empty means the default; anything else fails
+  at startup.
 - Live game server: a room counts against the address that created or joined it. A resume
   from another network does not move the count.
 - Live game server: a socket that a resume has replaced can no longer act for the seat, and
@@ -51,8 +52,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   replaces the old "Disconnected from the server. Reload to play again." message.
 - Live game: when the server is full, a new game closes the room whose players have all been
   away the longest, instead of being refused. Only a room away for at least half its seat
-  hold (30 s, or 60 s solo) can be closed this way; otherwise the new game is refused. A room with a connected player is never closed
-  this way.
+  hold (30 s, or 60 s solo) can be closed this way; otherwise the new game is refused. A
+  room with a connected player is never closed this way.
 - Live game: an away host hands the room to a connected player after 10 seconds.
 - Live game: score and help text write "1:0" and "1 to 6" instead of dashes.
 - Live game: the menu has a Detail row (low or high, remembered).
@@ -107,6 +108,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   escape rate is to 45%, with day vs night and a Dodger standing still as checks (ADR 0019).
 
 ### Fixed
+- Live game: going back to the menu while offline no longer throws an error; the map
+  behind the menu loads again when the connection returns.
 - Live game: a line that leaves the district and comes back (say, a bus looping out) no
   longer takes you on one long, slow ride between its last stop out and its first stop back:
   each part inside the district is its own trip. Picking a later departure (keys 4-6) often
