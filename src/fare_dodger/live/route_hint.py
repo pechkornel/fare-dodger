@@ -201,6 +201,9 @@ class _Entry:
     t: float
     origin: Point
     letters: frozenset[str]
+    #: The trip the player was riding when this hint was computed and it is not in the hint
+    #: (kept until they alight, so a ride off the hint does not recompute every second).
+    off_ride: int | None = None
 
 
 class RouteHints:
@@ -230,7 +233,12 @@ class RouteHints:
         entry = self._entries.get(key)
         if entry is None or self._stale(entry, pos, t, targets, riding, waiting):
             hint = suggest(self.world, self.cfg, pos, t, targets)
-            entry = _Entry(hint, t, pos, frozenset(x.letter for x in targets))
+            off = (
+                riding
+                if riding is not None and (hint is None or riding not in hint.trips)
+                else None
+            )
+            entry = _Entry(hint, t, pos, frozenset(x.letter for x in targets), off)
             self._entries[key] = entry
         return entry.hint
 
@@ -254,7 +262,9 @@ class RouteHints:
             return True
         trips = hint.trips
         if riding is not None and riding not in trips:
-            return True
+            return entry.off_ride != riding  # one recompute per off-hint ride
+        if riding is None and entry.off_ride is not None:
+            return True  # alighted: plan again from here
         following = riding is not None
         if not following and t - entry.t >= ROUTE_REFRESH_REAL_S * scale:
             return True

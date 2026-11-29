@@ -244,6 +244,18 @@ def test_riding_another_trip_recomputes(world: World, counter: Counter) -> None:
     assert counter.calls == 2
 
 
+def test_riding_off_the_hint_recomputes_once_until_alighting(
+    world: World, counter: Counter
+) -> None:
+    h = hints(world)
+    get(h, T0)
+    for sec in range(2, 60):
+        get(h, T0 + sec * SCALE, riding=99)
+    assert counter.calls == 2  # the first plan and one off-hint recompute
+    get(h, T0 + 61 * SCALE)  # alighted
+    assert counter.calls == 3
+
+
 def test_never_twice_inside_the_min_gap(world: World, counter: Counter) -> None:
     h = hints(world)
     get(h, T0)

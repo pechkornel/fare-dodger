@@ -6,7 +6,8 @@ import pytest
 
 from fare_dodger.config import LiveConfig, NetworkConfig
 from fare_dodger.live import route_hint
-from fare_dodger.live.game import LiveGame, Seat, Status
+from fare_dodger.live.game import LiveGame, Ride, Seat, Status
+from fare_dodger.live.tags import SpotState
 from fare_dodger.live.world import World, distance
 from fare_dodger.network.timetable import Timetable
 
@@ -222,6 +223,45 @@ def test_hints_are_dropped_when_a_player_leaves(world: World) -> None:
     assert "p:h" in game.route_hints._entries
     game.make_bot("h")
     assert "p:h" not in game.route_hints._entries
+
+
+def test_riding_off_the_hint_never_says_to_board_where_passing(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    game = duo(world)
+    far_from_spots(game, "d")
+    first = route(game, "d")
+    assert first is not None
+    assert first["next"]["kind"] == "ride"
+    traveller = game.humans["d"].traveller
+    traveller.ride = Ride(trip=-5, board_pos=0)  # a trip the hint does not use
+    game.t += 2 * CFG.time_scale
+    calls = 0
+    real_suggest = route_hint.suggest
+
+    def counting(*a: Any, **k: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return real_suggest(*a, **k)
+
+    monkeypatch.setattr(route_hint, "suggest", counting)
+    for _ in range(10):
+        game.t += 1.1 * CFG.time_scale
+        out = route(game, "d")
+    assert calls == 1
+    assert out is not None
+    assert out["next"]["kind"] == "walk"
+    assert all(leg["kind"] == "walk" for leg in out["legs"])
+
+
+def test_no_route_without_targets(world: World) -> None:
+    game = duo(world)
+    far_from_spots(game, "d")
+    assert game.tags is not None
+    for spot in game.tags.spots:
+        spot.state = SpotState.DRY  # nothing open for the Dodger
+    assert route(game, "d") is None
+    assert route(game, "d") is None
 
 
 def test_classic_has_no_route_machinery(world: World) -> None:

@@ -1728,7 +1728,13 @@ class LiveGame:
         spot = board.spot(hint.spot)
         start = 0
         if riding is not None:
-            start = next((i for i, leg in enumerate(hint.legs) if leg.trip == riding), 0)
+            on = next((i for i, leg in enumerate(hint.legs) if leg.trip == riding), None)
+            if on is None:
+                # A ride off the hint: it starts at a station the player is only passing, so
+                # show nothing of it, only the final walk to the spot.
+                last = len(hint.legs) - 1
+                on = last if hint.legs[last].kind == "walk" else len(hint.legs)
+            start = on
         cached = self._route_legs.get(pid)
         if cached is None or cached[0] is not hint:
             cached = (
