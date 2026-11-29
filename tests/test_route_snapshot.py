@@ -268,3 +268,31 @@ def test_classic_has_no_route_machinery(world: World) -> None:
     game = LiveGame(world, LiveConfig(inspected_share=0.0), seed=1)
     assert game.route_hints is None
     assert game.snapshot()["tags"] is None
+
+
+def test_hunter_route_leaves_a_spot_that_just_dried(world: World) -> None:
+    game = duo(world)
+    assert game.tags is not None
+    far_from_spots(game, "h")
+    first = route(game, "h")
+    assert first is not None
+    spot = game.tags.spot(first["spot"])
+    spot.state = SpotState.DRY
+    for _ in range(3):  # inside the minimum gap and after it: never a dry spot, never none
+        again = route(game, "h")
+        assert again is not None
+        assert again["spot"] != spot.letter
+        game.t += 1 * CFG.time_scale
+
+
+def test_dodger_route_leaves_a_spot_that_just_dried(world: World) -> None:
+    game = duo(world)
+    assert game.tags is not None
+    far_from_spots(game, "d")
+    first = route(game, "d")
+    assert first is not None
+    spot = game.tags.spot(first["spot"])
+    spot.state = SpotState.DRY
+    again = route(game, "d")
+    assert again is not None
+    assert again["spot"] != spot.letter

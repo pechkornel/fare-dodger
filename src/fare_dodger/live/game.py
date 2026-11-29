@@ -1723,6 +1723,13 @@ class LiveGame:
         riding = traveller.ride.trip if traveller.ride is not None else None
         waiting = traveller.waiting_for.trip if traveller.waiting_for is not None else None
         hint = hints.get(f"p:{pid}", traveller.pos, t, targets, riding, waiting)
+        if hint is not None and hint.spot not in {x.letter for x in targets}:
+            # A cached hint whose spot has just dried (the cache holds a hint for a second):
+            # plan again now instead of pointing at it or showing nothing.
+            hints.drop(f"p:{pid}")
+            hint = hints.get(f"p:{pid}", traveller.pos, t, targets, riding, waiting)
+            if hint is not None and hint.spot not in {x.letter for x in targets}:
+                hint = None
         if hint is None:
             return None
         spot = board.spot(hint.spot)
