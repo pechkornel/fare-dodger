@@ -80,3 +80,27 @@ One entry per feature: result, time, what broke, what fixed it, fix rounds.
   layers, so the sweep shrank them; merging the overnight branch (with Tags) into the
   feature branch conflicted in two import blocks (resolved by keeping both).
 - Fix rounds: 1.
+
+## Feature 3: first minute and visual instructions (11:30 to about 13:30)
+
+- Result: done, all items built, core and optional (tracker, context action button, alert
+  banners with sounds, lettered 3D beacons, suggested RAPTOR route with "leaves in" label and
+  edge arrows, start banner with fly-over, a 60 s guided tutorial, how-to-play cards per side,
+  round-end recap minimap). ADR 0022.
+- Built with 13 implementer runs (server and pure helpers in parallel, then the client chain),
+  a test-engineer pass (34 Python and 17 node tests, no bugs found), and three fix rounds.
+- Review: 3 medium from code review (a hold release could fire a click action; the fly-over
+  never reset between matches; an off-hint ride recomputed the route every second) and 1
+  medium from security (route lookups on the event loop, now a shared budget of 20 a second;
+  measured 1.3 ms median, 6.8 ms max per lookup).
+- Look: 2 high (the action button offered a ticket or a ride on a walk-only route; the phone
+  coach covered the stop sheet) and 9 medium (arrows for on-screen spots and on HUD parts,
+  the phone alert over the HUD, Tags cards in Classic, an unreadable recap, match chrome in the
+  tutorial, and more). A real bug found on the way: the route vanished for up to a second after
+  the target spot dried.
+- Final smoke check of the merged client: no page or console errors in 10 runs; one phone
+  overlap (alert banner over a differently worded toast) fixed with a test.
+- What broke: two parallel client fix rounds both edited the toast line and the reset spots in
+  `app.js`; the rebase conflicted three times and was resolved by keeping both changes. A
+  plan doc with a python code block failed `ruff format --check` (now a Gotcha).
+- Fix rounds: 3 (server, client A and B in parallel, one small follow-up).

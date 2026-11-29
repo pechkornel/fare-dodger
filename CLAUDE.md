@@ -54,6 +54,8 @@ gtfs/ (download, load with polars) -> network/ (build, merge, patterns, transfer
 - First container start needs about 1 GiB of memory (peak 1.2 GiB cgroup); the default limit is 1536m, do not go below about 1 GiB.
 - CI (`.github/workflows/ci.yml`) runs on ubuntu and windows, with `uv sync --locked`, so `uv.lock` must be up to date.
 - pytest warns about `httpx` with `starlette.testclient` (deprecation); it is harmless.
+- `uv run ruff format` also formats Python code blocks inside Markdown, so a plan or doc with a ```python block can fail the CI format check. Run `ruff format --check` after writing docs, or format only `src tests`.
+- Local `node --test tests/js/` fails on Node 25; use the CI glob `node --test "tests/js/*.test.mjs"`.
 
 ## Deployment
 
