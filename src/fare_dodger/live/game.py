@@ -34,7 +34,7 @@ from fare_dodger.live.dodger_bot import BotDodger
 from fare_dodger.live.streets import RouteFollower
 from fare_dodger.live.tag_bots import TagHunters
 from fare_dodger.live.tag_dodger_bot import TagDodgerBot
-from fare_dodger.live.tags import Holder, TagBoard, TagEvent, pick_spots, tag_starts
+from fare_dodger.live.tags import Holder, SpotState, TagBoard, TagEvent, pick_spots, tag_starts
 from fare_dodger.live.world import Departure, Point, World, distance, step_towards
 from fare_dodger.routing.raptor import reachable
 from fare_dodger.timeutil import format_hms
@@ -1403,6 +1403,8 @@ class LiveGame:
         jail_pos, jail_name = world.jail_spot()
         d = me.traveller if me is not None else None
         return {
+            "mode": self.cfg.mode,
+            "tags": self._tags_view(pid),
             "t": round(t, 1),
             "clock": format_hms(int(t)),
             "remaining_s": round(self.cfg.end_seconds - t),
@@ -1533,7 +1535,88 @@ class LiveGame:
                 "money": p.money,
                 "deliveries": me.deliveries if me is not None else 0,
             },
-            "events": [{"kind": e.kind, "text": e.text} for e in self.drain_events(pid)],
+            "events": [
+                {"kind": e.kind, "text": e.text, **(e.data or {})} for e in self.drain_events(pid)
+            ],
+        }
+
+    def _tags_view(self, pid: str) -> dict[str, Any] | None:
+        """The ``tags`` block of the snapshot (``None`` in classic). Hunters see a spot that
+        is being tagged as open, until the round is over."""
+        board = self.tags
+        if board is None:
+            return None
+        cfg, human = self.cfg, self.humans[pid]
+        me = human.runner
+        dodger_side = human.role is Role.DODGER
+        over = self.status is not Status.RUNNING
+        see_all = dodger_side or over
+        key = f"r{me.index}" if dodger_side and me is not None else f"p:{pid}"
+        pos = human.traveller.pos
+        spots: list[dict[str, Any]] = []
+        for s in board.spots:
+            state = s.state
+            hidden = state is SpotState.TAGGING and not see_all
+            active = state in (SpotState.TAGGING, SpotState.SCRUBBING) and not hidden
+            label = "open" if hidden else state.value
+            if (
+                label == "open"
+                and s.scrubbed_ago_s is not None
+                and s.scrubbed_ago_s < cfg.tag_scrubbed_real_s
+            ):
+                label = "scrubbed"
+            need = cfg.tag_hold_real_s if state is SpotState.TAGGING else cfg.tag_scrub_real_s
+            spots.append(
+                {
+                    "letter": s.letter,
+                    "name": s.name,
+                    "kind": s.kind,
+                    "near": s.near,
+                    "pos": self._latlon(s.pos),
+                    "state": label,
+                    "progress": round(min(s.progress_s / need, 1.0), 2) if active else None,
+                    "by": s.holder_name if active else None,
+                    "wet_left_s": (
+                        round(s.wet_left_s, 1)
+                        if state in (SpotState.WET, SpotState.SCRUBBING)
+                        else None
+                    ),
+                    "tagger": (
+                        s.tagger_name
+                        if state in (SpotState.WET, SpotState.SCRUBBING, SpotState.DRY)
+                        else None
+                    ),
+                    "distance_m": round(distance(pos, s.pos)),
+                }
+            )
+        here = None
+        trav = human.traveller
+        out = me is not None and me.caught
+        if not over and not out and trav.ride is None and (at := board.spot_at(pos)) is not None:
+            mine = at.holder == key
+            action = None
+            if dodger_side:
+                if at.state is SpotState.OPEN or (at.state is SpotState.TAGGING and mine):
+                    action = "tag"
+            elif at.state is SpotState.WET or (at.state is SpotState.SCRUBBING and mine):
+                action = "scrub"
+            if action is not None:
+                need = cfg.tag_hold_real_s if action == "tag" else cfg.tag_scrub_real_s
+                here = {
+                    "spot": at.letter,
+                    "action": action,
+                    "progress": round(min(at.progress_s / need, 1.0), 2) if mine else None,
+                }
+        return {
+            "to_win": board.to_win,
+            "dried": board.dried,
+            "hold_s": cfg.tag_hold_real_s,
+            "wet_s": cfg.tag_wet_real_s,
+            "scrub_s": cfg.tag_scrub_real_s,
+            "radius_m": cfg.tag_radius_m,
+            "ping_every_s": cfg.ping_s,
+            "spots": spots,
+            "here": here,
         }
 
 
