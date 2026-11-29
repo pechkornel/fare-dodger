@@ -236,6 +236,10 @@ MARK_EVERY_REAL_S = 1.0
 BOT_MARK_EVERY_REAL_S = 15.0
 
 
+#: Events kept per human between snapshots (an away player does not drain them).
+MAX_QUEUED_EVENTS = 50
+
+
 @dataclass
 class Human:
     """A human player in the round, on either side."""
@@ -247,6 +251,12 @@ class Human:
     events: list[Event] = field(default_factory=list)
     #: Their Dodger, when they run.
     runner: Runner | None = None
+
+    def push(self, event: Event) -> None:
+        """Queue an event; a player who is away and never drains keeps only the newest."""
+        self.events.append(event)
+        if len(self.events) > MAX_QUEUED_EVENTS:
+            del self.events[:-MAX_QUEUED_EVENTS]
 
 
 #: The human in a single-player round.
@@ -440,18 +450,18 @@ class LiveGame:
     ) -> None:
         """A message for some human players (everyone when ``to`` is ``None``)."""
         for pid in self.humans if to is None else to:
-            self.humans[pid].events.append(Event(kind, text, data))
+            self.humans[pid].push(Event(kind, text, data))
 
     def _announce(self, kind: str, to_runners: str, to_hunters: str) -> None:
         for human in self.humans.values():
             text = to_runners if human.role is Role.DODGER else to_hunters
-            human.events.append(Event(kind, text))
+            human.push(Event(kind, text))
 
     def _tell(self, who: Traveller, kind: str, text: str) -> None:
         """An event about ``who``, shown only to that human (bots are told nothing)."""
         for human in self.humans.values():
             if human.traveller is who:
-                human.events.append(Event(kind, text))
+                human.push(Event(kind, text))
 
     def drain_events(self, pid: str | None = None) -> list[Event]:
         human = self.humans[self._pid(pid)]
@@ -903,7 +913,7 @@ class LiveGame:
             if dodgers_only and not dodger_side:
                 continue
             text = dodger_text if dodger_side else hunter_text
-            human.events.append(Event(ev.kind, text, dict(data)))
+            human.push(Event(ev.kind, text, dict(data)))
         if isinstance(self.hunters, TagHunters):
             self.hunters.on_tag_event(ev)
 

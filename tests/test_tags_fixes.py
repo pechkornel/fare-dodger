@@ -133,3 +133,18 @@ def test_a_hunter_at_a_tagging_spot_learns_nothing(world: World) -> None:
     game.humans["h"].traveller.pos = spot_a(game).pos
     hold_at_a(game, "d", 0.5)
     assert game.snapshot("h")["tags"]["here"] is None
+
+
+# 6. the event queue is capped -----------------------------------------------------------
+
+
+def test_event_queue_is_capped_for_a_player_who_never_drains(world: World) -> None:
+    game = game_with(world, ["d"], ["h"])
+    for i in range(500):
+        game._emit("note", f"n{i}")
+        game._announce("note", f"a{i}", f"b{i}")
+    for pid in ("d", "h"):
+        events = game.humans[pid].events
+        assert len(events) == 50
+    assert game.humans["d"].events[-1].text == "a499"
+    assert game.humans["h"].events[-1].text == "b499"
