@@ -19,6 +19,7 @@ function holdAction(here, holding) {
 
 function ticketAction(s, opts) {
   const w = s.wallet;
+  if (s.tags?.route?.next?.kind === "walk") return null;
   if (s.role === "hunter" || !w || w.tickets > 0 || w.money < opts.ticketPrice) return null;
   return { kind: "ticket", label: "Buy ticket", detail: `${opts.ticketPrice} Ft`, hold: false,
     msg: { type: "ticket" } };
@@ -60,9 +61,14 @@ export function bestAction(s, opts) {
   if (!departures.length) return null;
   const ticket = ticketAction(s, opts);
   if (ticket) return ticket;
-  const want = s.tags?.route?.next?.trip;
-  let index = departures.findIndex((d) => d.trip === want);
-  if (index < 0) index = 0;
+  const next = s.tags?.route?.next;
+  // A walk-only route offers no boarding; a route with a ride offers only that trip.
+  if (next?.kind === "walk") return null;
+  let index = departures.findIndex((d) => d.trip === next?.trip);
+  if (index < 0) {
+    if (next?.trip != null) return null;
+    index = 0;
+  }
   const dep = departures[index];
   return {
     kind: "board",

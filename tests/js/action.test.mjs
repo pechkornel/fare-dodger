@@ -137,12 +137,22 @@ test("board picks the route's trip when listed", () => {
   assert.deepEqual(a.msg, { type: "wait", index: 1, trip: 1834 });
 });
 
-test("board picks the first departure when the route's trip is not listed", () => {
+test("a route trip that is not listed offers no board", () => {
   const s = snap({ stop: stop(), wallet: null,
     tags: tagsHere(null, { spot: "C", next: { kind: "ride", trip: 999 } }) });
-  const a = bestAction(s, OPTS);
+  assert.equal(bestAction(s, OPTS), null);
+});
+
+test("without a route the first departure is boarded", () => {
+  const a = bestAction(snap({ stop: stop(), wallet: null }), OPTS);
   assert.equal(a.label, "Board Bus 9");
-  assert.deepEqual(a.msg, { type: "wait", index: 0, trip: 11 });
+});
+
+test("a walk-only route offers no ticket and no board", () => {
+  const walk = tagsHere(null, { spot: "A", next: { kind: "walk", to: "A", metres: 320 } });
+  assert.equal(bestAction(snap({ stop: stop(), tags: walk }), OPTS), null);
+  assert.equal(bestAction(snap({ stop: stop(), wallet: null, tags: walk }), OPTS), null);
+  assert.equal(bestAction(snap({ plan: true, stop: stop(), tags: walk }), OPTS), null);
 });
 
 test("a stop with no departures gives null", () => {

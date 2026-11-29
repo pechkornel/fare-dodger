@@ -1938,7 +1938,7 @@ function renderCoach(s) {
   const on = tutorial && !over;
   el.hidden = !on;
   if (!on) { coachKey = ""; return; }
-  const text = coachStep(s, currentAction, document.body.classList.contains("touch"));
+  const text = coachStep(s, currentAction, document.body.classList.contains("touch"), !!cinematic);
   $("coach-text").hidden = !text;
   if (text !== coachKey) {
     coachKey = text;

@@ -65,8 +65,32 @@ test("the overview zoom is clamped", () => {
 });
 
 test("coach: plan phase", () => {
-  assert.equal(coachStep(snap({ plan: true }), null, false),
+  assert.equal(coachStep(snap({ plan: true }), null, false, true),
     "This is spot A. Tag it to win the round.");
+});
+
+test("coach: the spot A line is only for the fly-over", () => {
+  assert.equal(coachStep(snap({ plan: true }), null, false, true),
+    "This is spot A. Tag it to win the round.");
+  const s = snap({ plan: true });
+  s.tags.route = walkRoute;
+  assert.equal(coachStep(s, null, false, false), "Follow the dotted line to A.");
+  assert.equal(coachStep(snap({ plan: true }), null, false, false),
+    "Get ready. The round starts soon.");
+});
+
+test("coach: no board prompt on a walk-only route", () => {
+  const s = snap();
+  s.tags.route = walkRoute;
+  assert.equal(coachStep(s, { kind: "board" }, false), "Follow the dotted line to A.");
+});
+
+test("coach: on the wrong vehicle says get off", () => {
+  const s = snap({ ride: { trip: "t1" } });
+  s.tags.route = { spot: "A", next: { kind: "walk", metres: 90, to: "A" } };
+  assert.equal(coachStep(s, { kind: "get_off" }, false), "Get off now.");
+  s.tags.route = { spot: "A", next: { kind: "ride", riding: false, trip: "t2" } };
+  assert.equal(coachStep(s, { kind: "get_off" }, false), "Get off now.");
 });
 
 test("coach: route with a ride ahead and walk only", () => {

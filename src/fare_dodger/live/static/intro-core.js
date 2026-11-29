@@ -66,8 +66,9 @@ export function flyPlan(spots, me, planS, widthPx) {
 }
 
 // Pure: the tutorial coach prompt for the snapshot, or "" when there is nothing to say.
-// `action` is the bestAction result (may be null); `touch` picks "button" or "Space" wording.
-export function coachStep(s, action, touch) {
+// `action` is the bestAction result (may be null); `touch` picks "button" or "Space" wording;
+// `flying` is true while the plan-phase fly-over plays.
+export function coachStep(s, action, touch, flying = false) {
   if (!s || s.mode !== "tags") return "";
   const tags = s.tags;
   if (s.status && s.status !== "running") {
@@ -75,7 +76,7 @@ export function coachStep(s, action, touch) {
       ? "You did it! That is Tags."
       : "Not this time. Play a real match to try again.";
   }
-  if (s.plan) return "This is spot A. Tag it to win the round.";
+  if (s.plan && flying) return "This is spot A. Tag it to win the round.";
   const spotA = (tags?.spots ?? []).find((x) => x.letter === "A") ?? tags?.spots?.[0];
   const letter = spotA?.letter ?? "A";
   const wet = tags?.wet_s ?? 15;
@@ -93,13 +94,16 @@ export function coachStep(s, action, touch) {
   if (action?.kind === "tag") {
     return `${touch ? "Hold the button" : "Hold Space"} for ${hold} s to tag ${letter}.`;
   }
-  if (action?.kind === "board") {
-    return `${touch ? "Press the big button" : "Press Space"} to get on.`;
-  }
   const route = tags?.route;
   const next = route?.next;
-  if (s.ride) return next?.off_at ? `Stay on until ${next.off_at}.` : "Stay on.";
-  if (!next) return "";
+  if (action?.kind === "board" && next?.kind !== "walk") {
+    return `${touch ? "Press the big button" : "Press Space"} to get on.`;
+  }
+  if (s.ride) {
+    if (next && next.riding !== true) return "Get off now.";
+    return next?.off_at ? `Stay on until ${next.off_at}.` : "Stay on.";
+  }
+  if (!next) return s.plan ? "Get ready. The round starts soon." : "";
   if (next.kind === "walk") return `Follow the dotted line to ${route.spot ?? letter}.`;
   const line = routeLine(route, touch);
   return line ? `Follow the dotted line. ${line}` : "Follow the dotted line.";
