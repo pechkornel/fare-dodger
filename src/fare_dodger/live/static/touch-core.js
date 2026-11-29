@@ -43,13 +43,16 @@ export function isTap(dx, dy, scrolled) {
 // It shows at a spot, and also while held (so a finger never loses its button mid hold).
 // `progress` is the ring fill, 0..100.
 export function holdButton(tag, held) {
-  if (!tag) return { visible: !!held, icon: "\u{1F58C}", label: "Hold", progress: 0 };
+  if (!tag) return { visible: !!held, icon: "\u{1F58C}", label: "Hold", text: "Hold", progress: 0 };
   const scrub = tag.action === "scrub";
   const pct = Math.round(Math.max(0, Math.min(1, tag.progress ?? 0)) * 100);
+  const label = `${scrub ? "Scrub" : "Tag"} ${tag.spot}`;
   return {
     visible: true,
     icon: scrub ? "\u{1F9FD}" : "\u{1F58C}",
-    label: `${scrub ? "Scrub" : "Tag"} ${tag.spot}`,
+    label,
+    // The small caption: the percentage while the hold runs, else the label.
+    text: pct > 0 ? `${pct}%` : label,
     progress: pct,
   };
 }

@@ -107,3 +107,12 @@ test("tap decision: slop and scrolling", () => {
   assert.equal(isTap(8, 8, false), false);   // the diagonal is longer than 10
   assert.equal(isTap(0, 0, true), false);    // the sheet scrolled
 });
+
+test("hold button: the text shows the percentage while progress runs", () => {
+  const at = (progress) => holdButton({ spot: "A", action: "tag", progress }, true);
+  assert.equal(at(null).text, "Tag A");
+  assert.equal(at(0).text, "Tag A");
+  assert.equal(at(0.4).text, "40%");
+  assert.equal(at(0.4).label, "Tag A");
+  assert.equal(holdButton(null, true).text, "Hold");
+});

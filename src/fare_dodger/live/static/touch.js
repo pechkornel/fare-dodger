@@ -362,7 +362,7 @@ export function initTouch(ctx) {
     tag.setAttribute("aria-label", b.label);
     tag.style.setProperty("--prog", String(b.progress));
     tag.firstChild.textContent = b.icon;
-    tag.lastChild.textContent = b.label;
+    tag.lastChild.textContent = b.text;
   }
 
   // Screen lock, page hide, socket loss: let go (tell the server unless it is gone anyway).
