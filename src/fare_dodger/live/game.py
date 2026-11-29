@@ -568,6 +568,13 @@ class LiveGame:
         if not on:
             human.traveller.hold_anchor = None
 
+    def clear_holds(self) -> None:
+        """Release every hold (the plan phase ends: a key held then must be pressed again)."""
+        for human in self.humans.values():
+            human.traveller.hold, human.traveller.hold_anchor = False, None
+        for runner in self.runners:
+            runner.traveller.hold, runner.traveller.hold_anchor = False, None
+
     def mark(self, latlon: tuple[float, float], pid: str | None = None) -> None:
         """Ping a spot on the map for your team (the middle mouse button)."""
         human = self._active(pid)

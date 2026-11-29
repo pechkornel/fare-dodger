@@ -197,3 +197,17 @@ def test_a_created_tags_room_plans_for_eight_seconds(world: World) -> None:
         host.send_json({"type": "start"})
         snap = until(host, "snapshot")
         assert snap["plan"] is True and 7.0 < snap["freeze_s"] <= 8.0
+
+
+def test_a_hold_set_in_the_plan_phase_is_cleared_when_the_round_starts(world: World) -> None:
+    clock = Clock()
+    with app(world, clock) as client, client.websocket_connect("/ws") as ws:
+        welcome = solo(ws, "tags")
+        until(ws, "snapshot")
+        who = traveller(client, welcome["code"])
+        ws.send_json({"type": "hold", "on": True})
+        settle(client)
+        assert who.hold is True  # allowed while planning
+        clock.advance(9.0)  # the 8 s plan is over
+        settle(client)
+        assert who.hold is False and who.hold_anchor is None

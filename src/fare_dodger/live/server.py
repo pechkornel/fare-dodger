@@ -283,6 +283,8 @@ class Room:
     #: Each round starts with a countdown (real seconds) while nobody can move.
     frozen_game: LiveGame | None = None
     frozen_until: float = 0.0
+    #: The game whose plan phase has been closed (holds cleared).
+    released_game: LiveGame | None = None
     round_over_at: float | None = None
     #: Set to close the room (with this message for its players), e.g. by the admin.
     close_reason: str | None = None
@@ -716,6 +718,9 @@ def create_app(
             # The next round's district loads while this round is played.
             preload(room, match.upcoming_district())
         if not room.frozen(now):
+            if room.released_game is not match.game:
+                room.released_game = match.game
+                match.game.clear_holds()  # a hold set while planning does not carry over
             match.game.step(dt * cfg.time_scale)
         match.update()
         if match.round_recorded and match.winner is None:
