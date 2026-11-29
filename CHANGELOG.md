@@ -170,18 +170,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
   hit one.
 - Live game: the Bounty Hunters' map shows the red report circle of every Dodger, not only
   the newest one (the minimap already did).
-- Live game, 3D view: street, station and place names are drawn above the houses and
-  vehicles, so they stay readable at zoom 15.5 and 17.
-- Live game, 3D view: no trees on rivers, ponds, roads, rail tracks or house footprints
-  (`tree-mask.js`).
-- Live game: the metro is drawn dashed where it runs underground (metro lines, and
-  suburban rail over water), also on the minimap, instead of as a solid surface line over
-  the Danube.
-- Live game: a vehicle whose route has no shape and whose straight hop would cross water
-  now crosses on a bridge along the streets (hops that are too long a detour stay straight
-  and are logged at start).
-- Live game, desktop: the toast stack under the minimap shows at most 3 toasts for 5 s
-  (was 5 for 6 s), so it covers less of the map.
 
 ### Changed
 - Live game: the bot Dodger knows only what a human Dodger knows. It sees the Bounty Hunters
