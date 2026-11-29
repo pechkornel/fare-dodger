@@ -390,10 +390,19 @@ flag. The beacons and spot markers are already on the map, so the fly-over shows
 
   ```python
   TUTORIAL_RULES = {
-      "mode": "tags", "tag_spots": 1, "tags_to_win": 1, "tag_round_real_s": 60.0,
-      "tag_plan_real_s": 8.0, "tag_hunter_extra": 0, "tag_ping_every_s": 900,
-      "tag_start_m": 500.0, "bot_walk_factor": 0.5, "bot_wait_real_s": 20.0,
-      "inspected_share": 0.0, "start_times": (), "start_time": "10:00",
+      "mode": "tags",
+      "tag_spots": 1,
+      "tags_to_win": 1,
+      "tag_round_real_s": 60.0,
+      "tag_plan_real_s": 8.0,
+      "tag_hunter_extra": 0,
+      "tag_ping_every_s": 900,
+      "tag_start_m": 500.0,
+      "bot_walk_factor": 0.5,
+      "bot_wait_real_s": 20.0,
+      "inspected_share": 0.0,
+      "start_times": (),
+      "start_time": "10:00",
       "regulation_rounds": 2,
   }
   ```
