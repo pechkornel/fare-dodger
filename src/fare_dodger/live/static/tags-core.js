@@ -75,7 +75,15 @@ export function bankText(money) {
   return `Bank ${money.bank} Ft${earned}`;
 }
 
-// Pure: the small top banner during the Tags plan phase.
-export function planText(round, role, district) {
-  return `Plan · round ${round} · you are the ${role} · ${district}`;
+// Pure: the small top banner during the Tags plan phase, with the goal of the role.
+// `role` is the label shown to the player; `tags` is the snapshot block (may be missing).
+export function planText(round, role, district, tags = null) {
+  const head = `Plan · round ${round} · you are the ${role} · ${district}`;
+  const spots = tags?.spots ?? [];
+  const goal = /dodger/i.test(role)
+    ? `Tag ${tags?.to_win ?? 2} spots and guard them until they dry`
+    : spots.length > 1
+      ? `Guard ${spots[0].letter} to ${spots[spots.length - 1].letter} and scrub wet tags`
+      : "Guard the spots and scrub wet tags";
+  return `${head} · ${goal}`;
 }

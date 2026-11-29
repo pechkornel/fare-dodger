@@ -114,8 +114,12 @@ test("bankText", () => {
   assert.equal(bankText({ bank: 0, earned: 0 }), "Bank 0 Ft (+0 this round)");
 });
 
-test("planText", () => {
-  assert.equal(planText(2, "Dodger", "Buda"), "Plan · round 2 · you are the Dodger · Buda");
+test("planText names the goal for each role", () => {
+  assert.equal(planText(2, "Dodger", "Buda"),
+    "Plan · round 2 · you are the Dodger · Buda · Tag 2 spots and guard them until they dry");
+  assert.equal(planText(1, "Bounty Hunter", "Pest", { to_win: 3, spots: sample().spots }),
+    "Plan · round 1 · you are the Bounty Hunter · Pest · Guard A to D and scrub wet tags");
+  assert.match(planText(1, "Dodger", "Pest", { to_win: 3, spots: [] }), /Tag 3 spots/);
 });
 
 test("pingEvery prefers the round's own interval over the world view", () => {

@@ -1656,7 +1656,7 @@ function renderCountdown(s, m) {
   }
   // Tags: a small top banner (the map stays visible to plan on); classic: the full overlay.
   $("countdown-what").textContent = s.mode === "tags"
-    ? planText(m.round, ROLE_LABEL[m.role], world.name)
+    ? planText(m.round, ROLE_LABEL[m.role], world.name, s.tags)
     : `Round ${m.round} · you are the ${ROLE_LABEL[m.role]} · ${world.name}`;
 }
 
