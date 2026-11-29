@@ -211,6 +211,11 @@
       <p id="menu-error" class="danger" hidden></p>
       <details class="how">
         <summary>How to play</summary>
+        <!-- Tags mode: three cards per side, drawn by app.js from how-core.js. -->
+        <div id="how-tags" class="how-tags">
+          <div class="how-tabs" role="tablist" id="how-tabs"></div>
+          <div class="how-cards" id="how-cards"></div>
+        </div>
         <ul>
           <li>Two teams play rounds of about 4 minutes, each on a different district: one team
             runs, the other hunts (with extra bots), and a random team runs first. Empty
@@ -225,11 +230,7 @@
             the nearest one is (red: close, green: far).</li>
           <li><b>Bounty Hunter:</b> catch the Dodger on foot or on the same vehicle. You only see
             them up close; follow the reports on the minimap and the arrow at the screen edge.</li>
-          <li><b>Tags mode:</b> four spots (A to D) are marked on the map. Dodgers stand still on
-            a spot and hold <b>Q</b> to tag it; two tagged spots that stay wet until they dry
-            win the round. Bounty Hunters hold <b>Q</b> on a wet spot to scrub it off. The 8
-            second plan phase before a round lets you buy and look around. Classic mode is the
-            plain survival round.</li>
+          <li><b>Classic mode</b> is the plain survival round, with no spots.</li>
           <li class="desk-only"><b>WASD</b> move (up is the top of your screen) · <b>right-drag</b> turn the map ·
             <b>N</b> north up · <b>E</b> or the switch (bottom right) get on / get off / stay on
             · <b>1 to 6</b> pick a departure · <b>+ or -</b> zoom · <b>middle click</b> ping a spot for

@@ -9,6 +9,7 @@ import { coachStep, flyPlan, markTutorialDone, startBanner, tutorialDone } from 
 import { bestAction } from "./action-core.js";
 import { ALERT_MS, alertFor, nextAlert, pickAlert } from "./alerts-core.js";
 import { trackerModel } from "./tracker-core.js";
+import { HOW_CARDS, defaultHowTab } from "./how-core.js";
 import { arrowTargets, routeGeoJSON, routeLine } from "./route-core.js";
 
 const KEYMAP = {
@@ -39,6 +40,41 @@ const mmss = (s) => {
 };
 const pill = (mode, route) =>
   `<span class="pill ${mode}">${MODE_ICONS[mode] || ""}${esc(route)}</span>`;
+// How to play: the tabs and the three cards of the chosen side, from how-core.js.
+function renderHow(side) {
+  const tabs = $("how-tabs");
+  tabs.innerHTML = "";
+  for (const [key, def] of Object.entries(HOW_CARDS)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.role = "tab";
+    b.textContent = def.tab;
+    b.className = key === side ? "chosen" : "";
+    b.setAttribute("aria-selected", String(key === side));
+    b.addEventListener("click", () => renderHow(key));
+    tabs.append(b);
+  }
+  const box = $("how-cards");
+  box.innerHTML = "";
+  HOW_CARDS[side].cards.forEach((card, i) => {
+    const el = document.createElement("div");
+    el.className = "how-card";
+    const art = document.createElement("div");
+    art.className = `how-art ${card.art.kind}`;
+    const glyph = document.createElement("span");
+    glyph.textContent = card.art.glyph;
+    art.append(glyph);
+    const h = document.createElement("h3");
+    h.textContent = `${i + 1}. ${card.title}`;
+    const p = document.createElement("p");
+    p.textContent = card.text;
+    el.append(art, h, p);
+    box.append(el);
+  });
+  box.scrollLeft = 0;
+}
+renderHow(defaultHowTab(null));
+
 const ROLE_LABEL = { dodger: "🏃 Dodger", hunter: "🤠 Bounty Hunter" };
 const lngLat = ([lat, lon]) => [lon, lat];
 
