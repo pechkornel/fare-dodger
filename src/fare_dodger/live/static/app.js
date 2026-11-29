@@ -287,7 +287,9 @@ function createMap(w) {
   return new Promise((resolve) => map.on("load", () => {
     addOverlays();
     town = new ToyTown(map, detail);
-    map.addLayer(town);
+    // Below "street-names" (and so below "places" and "station-names", which come after it)
+    // so the names stay readable over the houses.
+    map.addLayer(town, "street-names");
     resolve();
   }));
 }
