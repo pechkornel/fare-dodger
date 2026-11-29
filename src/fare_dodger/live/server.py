@@ -2,13 +2,19 @@
 
 The server owns the game state. A player opens ``/ws`` and sends one of::
 
-    {"type": "create", "size": 1 | 2 | 3, "rounds": 3 | 6, "name": str}  # 1v1, 2v2 or 3v3
+    {"type": "create", "size": 1 | 2 | 3, "rounds": 3 | 6, "name": str,
+     "mode": "classic" | "tags"}                         # 1v1, 2v2 or 3v3
     {"type": "join", "code": str, "name": str}           # an open room, by its code
-    {"type": "solo", "role": "dodger" | "hunter" | null, "rounds": 3 | 6}  # started at once
+    {"type": "solo", "role": "dodger" | "hunter" | null, "rounds": 3 | 6,
+     "mode": "classic" | "tags", "tutorial": bool}       # started at once
     {"type": "resume", "code": str, "token": str}        # take your place back (see below)
     {"type": "leave", "code": str, "token": str}         # give a held seat up from a new socket
 
-``rounds`` is the match length: best of 3 (quick) or best of 6 (long; the default).
+``rounds`` is the match length: best of 3 (quick) or best of 6 (long; the default). ``mode`` is
+the room's rules, ``"classic"`` or ``"tags"``; anything else (or nothing) means the config default.
+``"tutorial": true`` (a real bool, on ``solo`` only) makes a guided first round: Tags, the Dodger
+side, one spot, one slow bot hunter (see ``TUTORIAL_RULES``). The room plays that one round and
+never starts another; its snapshot ``room`` block has ``"tutorial": true``.
 
 (``/ws?role=dodger`` is a shortcut for ``solo``.) After ``create``, ``join``, ``solo`` or
 ``resume`` the server first sends ``{"type": "welcome", "pid": str, "token": str, "code": str,
@@ -26,31 +32,36 @@ first. During a match each player sends key state and actions::
     {"type": "ticket"}              # buy a ticket at the current stop
     {"type": "coffee"}              # buy a coffee at the current café
     {"type": "mark", "pos": [lat, lon]}  # ping a spot for your team (middle mouse button)
+    {"type": "hold", "on": bool}    # Tags: hold or release the action key at a tag spot
     {"type": "next"}                # host: start the next round now
     {"type": "restart"}             # host: back to the lobby once the match is over
     {"type": "leave"}               # give up your place at once (lobby or match)
 
 The room sends every player ``{"type": "lobby", ...}`` while waiting, and ~20 times a second
 ``{"type": "snapshot", ...}`` (their own view of the round, plus ``"match"`` and ``"room"``)
-while playing (not to a player who is away). Errors arrive as ``{"type": "error", "message": str}``.
+while playing (not to a player who is away). ``"plan": true`` marks a Tags round in its plan
+phase (only keys, hold, tickets, coffee and pings are accepted).
+Errors arrive as ``{"type": "error", "message": str}``.
 
 Safety caps (environment variables, for a public server): at most ``FARE_DODGER_MAX_MATCHES``
 rooms at once (20), at most ``FARE_DODGER_MAX_MATCHES_PER_IP`` rooms per client address (2;
-behind Cloudflare the ``CF-Connecting-IP`` header, believed only from a peer inside
-``FARE_DODGER_TRUSTED_PROXIES``: loopback and private ranges by default), and a room
-closes when its last player leaves or after ``FARE_DODGER_IDLE_S`` seconds (120) without
-input from anyone; five times that while a match is being played, since standing still is
-part of the game.
+an IPv6 address counts by its /64; behind Cloudflare the ``CF-Connecting-IP`` header,
+believed only from a peer inside ``FARE_DODGER_TRUSTED_PROXIES``: loopback and private
+ranges by default), and a room closes when its last player leaves or after
+``FARE_DODGER_IDLE_S`` seconds (120) without input from anyone; five times that while a
+match is being played, since standing still is part of the game.
 
 When a socket closes the player is "away", not gone: the seat is held and the character
 stands still (keys cleared). ``resume`` with the matching code and token (no per-address
-check, since a phone can change network) swaps in the new socket. After
+room cap check, since a phone can change network) swaps in the new socket. After
 ``FARE_DODGER_RESUME_S`` seconds (60) away a bot takes the seat, as for a ``leave``. A solo
 match is paused while its only player is away, and then waits ``FARE_DODGER_RESUME_SOLO_S``
 seconds (120) instead. The ``leave`` hello (code and token) frees a held seat at once; it
 answers ``{"type": "left"}`` and closes, and a token that matches nothing just closes. When
 the server is full, a new room replaces the room that has been fully away the longest.
-A wrong or expired token gets an ``error`` and the socket is closed.
+A wrong or expired token gets an ``error`` and the socket is closed. At most 30 resume or
+leave hellos a minute per address are accepted; over that the socket gets an ``error`` and a
+close.
 """
 
 from __future__ import annotations
@@ -78,6 +89,7 @@ from fare_dodger.live.admin import Admin, memory_mib
 from fare_dodger.live.districts import DistrictPool
 from fare_dodger.live.game import AHEAD_M, Keys, LiveGame, Role, world_view
 from fare_dodger.live.match import District, Match, Team
+from fare_dodger.live.ratelimit import AttemptLimiter
 
 STATIC_DIR = Path(__file__).parent / "static"
 # Some platforms (the Windows registry) do not know the manifest type.
@@ -87,6 +99,25 @@ TICK_S = 0.05
 MAX_TICK_S = 0.25
 #: Real seconds between the end of a round and the next one (the host can skip it).
 ROUND_BREAK_S = 8.0
+
+#: Config overrides of the guided first round: one spot about 500 m from the player, one bot
+#: hunter that starts far away, waits 20 s and walks at half speed, a short round.
+TUTORIAL_RULES: dict[str, Any] = {
+    "mode": "tags",
+    "tag_spots": 1,
+    "tags_to_win": 1,
+    "tag_round_real_s": 60.0,
+    "tag_plan_real_s": 8.0,
+    "tag_hunter_extra": 0,
+    "tag_ping_every_s": 900,
+    "tag_start_m": 500.0,
+    "bot_walk_factor": 0.5,
+    "bot_wait_real_s": 20.0,
+    "inspected_share": 0.0,
+    "start_times": (),
+    "start_time": "10:00",
+    "regulation_rounds": 2,
+}
 #: Seconds a new connection has to say what it wants.
 HELLO_TIMEOUT_S = 30.0
 #: A snapshot that cannot be sent this fast is skipped for that player.
@@ -105,6 +136,9 @@ TOKEN_MAX = 64
 HOST_AWAY_S = 10.0
 #: WebSocket close code (and reason "replaced") for a socket that a resume took over.
 REPLACED_CODE = 4001
+#: Most addresses the resume and leave limiter tracks at once (the oldest window goes first).
+MAX_LIMITER_KEYS = 4096
+TOO_MANY_TRIES = "Too many tries from this connection. Wait a minute and try again."
 
 
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -126,6 +160,18 @@ def parse_ip(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     except ValueError:
         return None
     return ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped else ip
+
+
+def address_key(text: str) -> str:
+    """What the per-address cap counts: an IPv4 address as is, an IPv6 address by its /64
+    (one subscriber gets a whole /64, so single addresses would dodge the cap), an
+    IPv4-mapped one as its IPv4 address; anything unparsable (``"?"``) unchanged."""
+    ip = parse_ip(text)
+    if ip is None:
+        return text
+    if isinstance(ip, ipaddress.IPv6Address):
+        return str(ipaddress.ip_network((ip, 64), strict=False))
+    return str(ip)
 
 
 def client_ip(headers: Mapping[str, str], peer: str | None, trusted: Sequence[IPNetwork]) -> str:
@@ -157,6 +203,9 @@ class Limits:
     resume_s: float = 60.0
     #: Seconds a solo match (paused while its only player is away) waits for them.
     resume_solo_s: float = 120.0
+    #: Resume and leave hellos one address may send in ``resume_window_s`` (not an env setting).
+    resume_attempts: int = 30
+    resume_window_s: float = 60.0
     #: Networks of the proxies (the tunnel) whose ``CF-Connecting-IP`` header is believed.
     trusted_proxies: tuple[IPNetwork, ...] = parse_networks(DEFAULT_TRUSTED_PROXIES)
 
@@ -212,6 +261,7 @@ class Member:
     pid: str
     name: str
     ws: WebSocket
+    #: The grouped address key (see ``address_key``), not the raw socket address.
     ip: str
     team: int
     #: Secret that proves a returning socket is this player (sent once, in ``welcome``).
@@ -220,7 +270,7 @@ class Member:
     away_since: float | None = None
     #: The ``welcome`` has been sent: only then do lobby and snapshot messages follow.
     welcomed: bool = False
-    #: The address that created or joined the room, the one the per-address cap counts. A
+    #: The address key that created or joined the room, the one the per-address cap counts. A
     #: resume changes ``ip`` (the phone moved) but never this.
     origin_ip: str = ""
 
@@ -239,6 +289,10 @@ class Room:
     host: str
     #: Regulation rounds of the room's matches.
     rounds: int = ROUNDS[-1]
+    #: The rules of the room's matches: "classic" or "tags".
+    mode: str = "classic"
+    #: A guided first round (see ``TUTORIAL_RULES``): one round, never a second.
+    tutorial: bool = False
     members: dict[str, Member] = field(default_factory=dict)
     match: Match | None = None
     last_input: float = 0.0
@@ -253,6 +307,8 @@ class Room:
     #: Each round starts with a countdown (real seconds) while nobody can move.
     frozen_game: LiveGame | None = None
     frozen_until: float = 0.0
+    #: The game whose plan phase has been closed (holds cleared).
+    released_game: LiveGame | None = None
     round_over_at: float | None = None
     #: Set to close the room (with this message for its players), e.g. by the admin.
     close_reason: str | None = None
@@ -277,6 +333,7 @@ class Room:
             "code": self.code,
             "size": self.size,
             "rounds": self.rounds,
+            "mode": self.mode,
             "you": pid,
             "team": self.members[pid].team,
             "host": self.host == pid,
@@ -308,6 +365,7 @@ def create_app(
     pool = districts if isinstance(districts, DistrictPool) else DistrictPool.of(districts)
     views: dict[int, dict[str, Any]] = {}
     caps = limits or Limits.from_env()
+    hellos = AttemptLimiter(caps.resume_attempts, caps.resume_window_s, MAX_LIMITER_KEYS)
     rooms: dict[str, Room] = {}
     app.state.rooms = rooms
 
@@ -365,6 +423,7 @@ def create_app(
         view: dict[str, Any] = {
             "code": room.code,
             "size": room.size,
+            "mode": room.mode,
             "host": room.members[room.host].name if room.host in room.members else "",
             "players": [
                 {"name": m.name, "team": "AB"[m.team], "away": m.away_since is not None}
@@ -473,7 +532,13 @@ def create_app(
         close(victim)
         return True
 
-    def new_room(size: int, member: Member, rounds: object = None) -> Room:
+    def new_room(
+        size: int,
+        member: Member,
+        rounds: object = None,
+        mode: object = None,
+        tutorial: bool = False,
+    ) -> Room:
         check_ip(member.ip)  # first, so a refused create never closes another room
         if len(rooms) >= caps.max_matches and not evict_longest_away():
             msg = "The server is full right now. Try again in a few minutes."
@@ -481,7 +546,14 @@ def create_app(
         code = "".join(secrets.choice(CODE_LETTERS) for _ in range(4))
         while code in rooms:
             code = "".join(secrets.choice(CODE_LETTERS) for _ in range(4))
-        room = Room(code, size, member.pid, rounds if rounds in ROUNDS else ROUNDS[-1])
+        room = Room(
+            code,
+            size,
+            member.pid,
+            rounds if rounds in ROUNDS else ROUNDS[-1],
+            "tags" if tutorial else mode if isinstance(mode, str) and mode in MODES else cfg.mode,
+            tutorial,
+        )
         room.last_input = clock()
         room.members[member.pid] = member
         rooms[code] = room
@@ -531,7 +603,10 @@ def create_app(
             teams.append(Team(default if len(players) != 1 else players[0][1], players))
         seed = cfg.seed if cfg.seed is not None else random.randrange(2**31)
         first = start or random.choice((Role.DODGER, Role.HUNTER))
-        match_cfg = cfg.model_copy(update={"regulation_rounds": room.rounds})
+        rules: dict[str, Any] = {"regulation_rounds": room.rounds, "mode": room.mode}
+        if room.tutorial:
+            rules.update(TUTORIAL_RULES)
+        match_cfg = cfg.model_copy(update=rules)
         match = Match(pool, match_cfg, seed, teams=teams, size=room.size, start=first, begin=False)
 
         def begin() -> None:
@@ -672,14 +747,17 @@ def create_app(
 
     def step_match(room: Room, match: Match, now: float, dt: float) -> None:
         if room.frozen_game is not match.game:
-            room.frozen_game, room.frozen_until = match.game, now + cfg.freeze_s
+            room.frozen_game, room.frozen_until = match.game, now + match.game.cfg.start_freeze_s
             room.round_over_at = None
             # The next round's district loads while this round is played.
             preload(room, match.upcoming_district())
         if not room.frozen(now):
+            if room.released_game is not match.game:
+                room.released_game = match.game
+                match.game.clear_holds()  # a hold set while planning does not carry over
             match.game.step(dt * cfg.time_scale)
         match.update()
-        if match.round_recorded and match.winner is None:
+        if match.round_recorded and match.winner is None and not room.tutorial:
             if room.round_over_at is None:
                 room.round_over_at = now
             elif now - room.round_over_at >= ROUND_BREAK_S:
@@ -695,17 +773,19 @@ def create_app(
 
     def snapshot(room: Room, match: Match, pid: str, now: float) -> dict[str, Any]:
         next_in = None
-        if room.round_over_at is not None and match.winner is None:
+        if room.round_over_at is not None and match.winner is None and not room.tutorial:
             next_in = round(max(0.0, ROUND_BREAK_S - (now - room.round_over_at)), 1)
         return {
             "type": "snapshot",
             **match.game.snapshot(pid),
             "match": match.view(pid),
             "freeze_s": round(max(0.0, room.frozen_until - now), 2),
+            "plan": match.game.tags is not None and room.frozen(now),
             "room": {
                 "code": room.code,
                 "host": room.host == pid,
                 "next_round_in": next_in,
+                "tutorial": room.tutorial,
                 "players": len(room.members),
                 "loading": next_in is not None and not pool.ready(match.upcoming_district()),
             },
@@ -730,15 +810,20 @@ def create_app(
         if kind == "restart" and host and match.winner is not None:
             room.match = None
             room.lobby_dirty = True
-        elif kind == "next" and host and match.round_recorded:
+        elif kind == "next" and host and match.round_recorded and not room.tutorial:
             next_round(room, match)
-        elif pid in match.game.humans and (kind == "keys" or not room.frozen(clock())):
+        elif pid in match.game.humans and (
+            (isinstance(kind, str) and kind in PLAN_ACTIONS[match.game.tags is not None])
+            or not room.frozen(clock())
+        ):
             apply_message(match.game, msg, pid)
 
     @app.websocket("/ws")
     async def play(ws: WebSocket) -> None:
         await ws.accept()
-        ip = client_ip(ws.headers, ws.client.host if ws.client else None, caps.trusted_proxies)
+        ip = address_key(
+            client_ip(ws.headers, ws.client.host if ws.client else None, caps.trusted_proxies)
+        )
         pid = secrets.token_hex(6)
         role = ws.query_params.get("role")
         try:
@@ -752,6 +837,8 @@ def create_app(
             kind = hello.get("type")
             member = Member(pid, clean_name(hello.get("name"), "Player"), ws, ip, 0)
             if kind == "resume":
+                if not hellos.allow(ip, clock()):
+                    raise RefusedError(TOO_MANY_TRIES)
                 found = find_member(str(hello.get("code", "")), str(hello.get("token", "")))
                 if found is None:
                     raise RefusedError(RESUME_REFUSED)
@@ -765,6 +852,8 @@ def create_app(
                         code=REPLACED_CODE, reason="replaced"
                     )  # a half-open old socket must not linger
             elif kind == "leave":
+                if not hellos.allow(ip, clock()):
+                    raise RefusedError(TOO_MANY_TRIES)
                 found = find_member(str(hello.get("code", "")), str(hello.get("token", "")))
                 if found is not None:
                     room, member = found
@@ -778,14 +867,20 @@ def create_app(
                 return
             elif kind == "create":
                 size = hello.get("size")
-                room = new_room(size if size in SIZES else 1, member, hello.get("rounds"))
+                room = new_room(
+                    size if size in SIZES else 1, member, hello.get("rounds"), hello.get("mode")
+                )
             elif kind == "join":
                 room = join_room(str(hello.get("code", "")), member)
             elif kind == "solo":
                 member.name = clean_name(hello.get("name"), "You")
-                room = new_room(1, member, hello.get("rounds"))
+                tutorial = hello.get("tutorial") is True
+                room = new_room(1, member, hello.get("rounds"), hello.get("mode"), tutorial)
                 wanted = hello.get("role")
-                start_match(room, Role(wanted) if wanted in ("dodger", "hunter") else None)
+                if tutorial:
+                    start_match(room, Role.DODGER)
+                else:
+                    start_match(room, Role(wanted) if wanted in ("dodger", "hunter") else None)
             else:
                 msg = "Say create, join, solo or resume first."
                 raise RefusedError(msg)
@@ -828,6 +923,7 @@ def create_app(
                 member.away_since = clock()
                 if room.match is not None and pid in room.match.game.humans:
                     room.match.game.set_keys(Keys(), pid)
+                    room.match.game.set_hold(False, pid)
             elif room.members.get(pid) is None:
                 with contextlib.suppress(Exception):
                     await ws.close()
@@ -838,8 +934,18 @@ def create_app(
 
 #: Message types that are a player doing something, so the room is not idle.
 ACTION_TYPES = frozenset(
-    {"use", "wait", "ticket", "coffee", "mark", "next", "restart", "team", "start"}
+    {"use", "wait", "ticket", "coffee", "mark", "hold", "next", "restart", "team", "start"}
 )
+
+#: Room rules a client may ask for.
+MODES = ("classic", "tags")
+
+#: Messages a human may send before the round starts, by whether it is a Tags round: classic is
+#: keys only, Tags is the plan phase (move, buy and ping, but no boarding).
+PLAN_ACTIONS: dict[bool, frozenset[str]] = {
+    False: frozenset({"keys"}),
+    True: frozenset({"keys", "hold", "ticket", "coffee", "mark"}),
+}
 
 
 def is_real_input(msg: dict[str, Any]) -> bool:
@@ -848,6 +954,8 @@ def is_real_input(msg: dict[str, Any]) -> bool:
     kind = msg.get("type")
     if kind == "keys":
         return any(msg.get(k) for k in ("up", "down", "left", "right", "sprint"))
+    if kind == "hold":
+        return msg.get("on") is True
     return isinstance(kind, str) and kind in ACTION_TYPES
 
 
@@ -877,6 +985,10 @@ def apply_message(game: LiveGame, msg: dict[str, Any], pid: str | None = None) -
             and all(isinstance(v, (int, float)) and math.isfinite(v) for v in pos)
         ):
             game.mark((float(pos[0]), float(pos[1])), pid)
+    elif kind == "hold":
+        on = msg.get("on")
+        if isinstance(on, bool):
+            game.set_hold(on, pid)
     elif kind == "ticket":
         game.buy_ticket(pid)
     elif kind == "coffee":

@@ -1,0 +1,42 @@
+# Spree 7 for Tags (task 9, part 2): around area 500, hunters = Dodgers.
+[base]
+mode = "tags"
+tag_area_m = 500.0
+tag_hunter_extra = 0
+tag_round_real_s = 150.0
+
+[[variant]]
+name = "ping600"
+tag_ping_every_s = 600
+
+[[variant]]
+name = "ping1200"
+tag_ping_every_s = 1200
+
+[[variant]]
+name = "round170"
+tag_round_real_s = 170.0
+
+[[variant]]
+name = "guard40"
+tag_guard_m = 40.0
+
+[[variant]]
+name = "guard140"
+tag_guard_m = 140.0
+
+[[variant]]
+name = "ping600 round170"
+tag_ping_every_s = 600
+tag_round_real_s = 170.0
+
+[[variant]]
+name = "ping600 round170 guard40"
+tag_ping_every_s = 600
+tag_round_real_s = 170.0
+tag_guard_m = 40.0
+
+[[variant]]
+name = "area550 ping600"
+tag_area_m = 550.0
+tag_ping_every_s = 600

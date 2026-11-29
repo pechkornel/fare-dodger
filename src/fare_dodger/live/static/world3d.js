@@ -8,7 +8,9 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { BEACON_HEIGHT_M, beaconLook, beaconOpacity } from "./beacon-core.js";
 import { Batcher, PROPS, cellOf, fromArrays, makeBuilding, pointInRing } from "./houses.js";
+import { TreeMask, hasUnseenTreeSpot, treeGridSpot, treeSpot } from "./tree-mask.js";
 
 /** Zoom at which the map switches between the flat view and the toy town. */
 export const SWITCH_ZOOM = 15.5;
@@ -811,6 +813,72 @@ const ROOF_PROPS = Object.fromEntries(Object.entries(PROPS).map(([name, [x, y, z
   return [name, g];
 }));
 
+// --- spot beacons (Tags) -------------------------------------------------------------------
+// A tall thin beam on each spot with a round lettered sprite on top: two draw calls a spot,
+// and shared geometry. Low detail uses fewer sides and a smaller letter texture.
+const BEAM_RADIUS = 1.2;
+const BEAM_GEOS = new Map();
+function beamGeo(detail) {
+  if (!BEAM_GEOS.has(detail)) {
+    const sides = detail === "low" ? 8 : 16;
+    const geo = new THREE.CylinderGeometry(BEAM_RADIUS, BEAM_RADIUS, 1, sides, 1, true);
+    geo.rotateX(Math.PI / 2);       // axis along z (up), one metre tall
+    geo.translate(0, 0, 0.5);       // standing on the ground
+    BEAM_GEOS.set(detail, geo);
+  }
+  return BEAM_GEOS.get(detail);
+}
+
+const letterTextures = new Map();
+function letterTexture(label, color, size) {
+  const key = `${label}|${color}|${size}`;
+  let tex = letterTextures.get(key);
+  if (tex) return tex;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const g = canvas.getContext("2d");
+  const c = size / 2;
+  g.beginPath();
+  g.arc(c, c, c * 0.88, 0, Math.PI * 2);
+  g.fillStyle = color;
+  g.fill();
+  g.lineWidth = size * 0.08;
+  g.strokeStyle = INK;
+  g.stroke();
+  g.fillStyle = INK;
+  g.font = `700 ${Math.round(size * 0.6)}px Fredoka, "Trebuchet MS", sans-serif`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(label, c, c + size * 0.04);
+  tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  letterTextures.set(key, tex);
+  return tex;
+}
+
+function makeBeacon(letter, detail) {
+  const root = new THREE.Group();
+  const beam = new THREE.Mesh(beamGeo(detail), new THREE.MeshBasicMaterial({
+    color: "#ffffff", transparent: true, opacity: 0.4, depthWrite: false,
+    side: THREE.DoubleSide,
+  }));
+  beam.renderOrder = 4;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    transparent: true, depthTest: false, depthWrite: false,
+  }));
+  sprite.renderOrder = 5;
+  root.add(beam, sprite);
+  return { root, beam, sprite, letter, look: null, texSize: detail === "low" ? 96 : 192 };
+}
+
+function styleBeacon(b, look) {
+  b.look = look;
+  b.beam.material.color.set(look.color);
+  b.sprite.material.map = letterTexture(look.label, look.color, b.texSize);
+  b.sprite.material.needsUpdate = true;
+}
+
 // --- the layer -----------------------------------------------------------------------------
 
 // --- vehicle motion ------------------------------------------------------------------------
@@ -932,6 +1000,7 @@ export class ToyTown {
     this.ground = new THREE.Group();  // sight circles: on the ground, not scaled with people
     this.actors.add(this.ground);
     this.jail = null;
+    this.beacons = new Map();       // spot letter -> beacon (Tags only)
   }
 
   onAdd(map, gl) {
@@ -979,6 +1048,7 @@ export class ToyTown {
     this.vehicles.clear();
     this.people.clear();
     if (this.jail) { this.actors.remove(this.jail.root); this.jail = null; }
+    this.updateBeacons(null);
 
     if (this.stops) this.town.remove(this.stops);
     this.stops = new THREE.InstancedMesh(STOP_GEO,
@@ -1033,17 +1103,75 @@ export class ToyTown {
     }
     // Nearest last, as the builder pops from the end.
     this.queue.sort((a, b) => b.at.distanceTo(this.focus) - a.at.distanceTo(this.focus));
-    for (const layer of ["park", "landcover"]) {
-      for (const f of this.map.querySourceFeatures("omt", { sourceLayer: layer })) {
-        const cls = f.properties.class;
-        if (layer === "landcover" && cls !== "wood" && cls !== "grass") continue;
-        const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates]
-          : f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [];
-        for (const poly of polys) {
-          if (this.near(poly[0][0])) this.plantTrees(poly, cls === "grass" ? 0.35 : 0.85);
+    const parks = [];
+    if (this.treeCount < this.limits.maxTrees) {
+      for (const layer of ["park", "landcover"]) {
+        for (const f of this.map.querySourceFeatures("omt", { sourceLayer: layer })) {
+          const cls = f.properties.class;
+          if (layer === "landcover" && cls !== "wood" && cls !== "grass") continue;
+          const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates]
+            : f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [];
+          for (const poly of polys) {
+            if (this.near(poly[0][0])) parks.push({ poly, density: cls === "grass" ? 0.35 : 0.85 });
+          }
         }
       }
     }
+    // Skip parks with nothing left to plant: the mask is the costly part of a scan.
+    const spacing = this.limits.treeSpacing;
+    const open = parks.filter(({ poly, density }) => hasUnseenTreeSpot(
+      poly[0].map(([lon, lat]) => this.local(lat, lon)), spacing, density, this.seen, hash));
+    if (!open.length) return;
+    const mask = this.treeMask(open);
+    for (const { poly, density } of open) this.plantTrees(poly, density, mask);
+  }
+
+  // Water, roads, rail and houses from the loaded tiles that meet the parks' bounding box.
+  treeMask(parks) {
+    const mask = new TreeMask();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const { poly } of parks) {
+      for (const [lon, lat] of poly[0]) {
+        const v = this.local(lat, lon);
+        x0 = Math.min(x0, v.x); y0 = Math.min(y0, v.y); x1 = Math.max(x1, v.x); y1 = Math.max(y1, v.y);
+      }
+    }
+    const toLocal = (ring) => ring.map(([lon, lat]) => this.local(lat, lon));
+    const meets = (pts) => {
+      let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
+      for (const v of pts) {
+        a0 = Math.min(a0, v.x); b0 = Math.min(b0, v.y); a1 = Math.max(a1, v.x); b1 = Math.max(b1, v.y);
+      }
+      return a1 >= x0 && a0 <= x1 && b1 >= y0 && b0 <= y1;
+    };
+    const areas = (f) => (f.geometry.type === "Polygon" ? [f.geometry.coordinates]
+      : f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : []);
+    const addAreas = (f) => {
+      for (const poly of areas(f)) {
+        const rings = poly.map(toLocal);
+        if (meets(rings[0])) mask.addArea(rings);
+      }
+    };
+    for (const f of this.map.querySourceFeatures("omt", { sourceLayer: "water" })) {
+      if (f.properties.brunnel === "tunnel") continue;
+      addAreas(f);
+    }
+    for (const f of this.map.querySourceFeatures("omt", { sourceLayer: "building" })) {
+      const p = f.properties;
+      if (p.hide_3d || (p.render_min_height || 0) > 0) continue;
+      addAreas(f);
+    }
+    for (const f of this.map.querySourceFeatures("omt", { sourceLayer: "transportation" })) {
+      const p = f.properties;
+      if (p.brunnel === "tunnel" || p.class === "ferry") continue;
+      const lines = f.geometry.type === "LineString" ? [f.geometry.coordinates]
+        : f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [];
+      for (const line of lines) {
+        const pts = toLocal(line);
+        if (meets(pts)) mask.addLine(pts, p.class);
+      }
+    }
+    return mask;
   }
 
   // The instanced trees of square (ci, cj), made when the first tree is planted there.
@@ -1059,7 +1187,7 @@ export class ToyTown {
     return mesh;
   }
 
-  plantTrees(poly, density) {
+  plantTrees(poly, density, mask) {
     if (this.treeCount >= this.limits.maxTrees) return;
     const spacing = this.limits.treeSpacing;
     const ring = poly[0].map(([lon, lat]) => this.local(lat, lon));
@@ -1077,12 +1205,13 @@ export class ToyTown {
         if (this.treeCount >= this.limits.maxTrees) break;
         const key = `t${i},${j}`;
         if (this.seen.has(key)) continue;
-        const h = hash(i * 7919 + j * 104729);
-        if (h > density) continue;
-        const x = (i + 0.2 + 0.6 * hash(h * 13 + 1)) * spacing;
-        const y = (j + 0.2 + 0.6 * hash(h * 17 + 2)) * spacing;
-        if (!pointInRing(x, y, ring) || holes.some((hole) => pointInRing(x, y, hole))) continue;
+        const grid = treeGridSpot(i, j, spacing, density, hash);
+        if (!grid) continue;
+        const { h, x, y } = grid;
+        const spot = treeSpot(x, y, ring, holes, mask);
+        if (spot === "outside") continue;   // another tile's piece of the park may hold it
         this.seen.add(key);
+        if (spot === "blocked") continue;
         const s = 1.1 + 0.5 * hash(h * 23 + 3);
         q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), hash(h * 29) * Math.PI);
         m.compose(new THREE.Vector3(x, y, 0), q, new THREE.Vector3(s, s, s));
@@ -1172,6 +1301,7 @@ export class ToyTown {
   update(s) {
     if (!this.origin) return;
     this.focus = this.local(s.player.pos[0], s.player.pos[1]);
+    this.updateBeacons(s.tags);
     const seen = new Set();
     for (const [trip, lat, lon, mode, , heading, shown = 1] of s.vehicles) {
       seen.add(trip);
@@ -1249,6 +1379,30 @@ export class ToyTown {
       const at = this.local(s.jail.pos[0], s.jail.pos[1]);
       this.jail.root.position.set(at.x, at.y, 0);
       this.jail.busy = s.jail.busy;
+    }
+  }
+
+  // Tags: one beacon per spot, made or dropped per letter, restyled only when the look changes.
+  // With no tags (classic) there are none.
+  updateBeacons(tags) {
+    const spots = tags?.spots ?? [];
+    const letters = new Set(spots.map((sp) => sp.letter));
+    for (const [letter, b] of this.beacons) {
+      if (!letters.has(letter)) { this.actors.remove(b.root); this.beacons.delete(letter); }
+    }
+    if (!this.origin) return;
+    for (const sp of spots) {
+      let b = this.beacons.get(sp.letter);
+      if (!b) {
+        b = makeBeacon(sp.letter, this.detail);
+        this.beacons.set(sp.letter, b);
+        this.actors.add(b.root);
+      }
+      const at = this.local(sp.pos[0], sp.pos[1]);
+      b.root.position.set(at.x, at.y, 0);
+      const look = beaconLook(sp);
+      if (!b.look || b.look.key !== look.key) styleBeacon(b, look);
+      else b.look = look;
     }
   }
 
@@ -1333,6 +1487,19 @@ export class ToyTown {
         rec.ring.material.opacity = 0.85 * (1 - pulse);
         rec.ring.visible = !riding;
       }
+    }
+
+    for (const b of this.beacons.values()) {
+      // The beam is at least about 6 px wide and 90 px tall on screen, so it reads from afar;
+      // the letter stays about 40 px across and sits on top of it.
+      const wide = Math.max(1, (mpp * 3) / BEAM_RADIUS);
+      const tall = b.look.height * Math.max(1, (mpp * 90) / BEACON_HEIGHT_M);
+      b.beam.scale.set(wide, wide, tall);
+      const size = mpp * 40;
+      b.sprite.scale.set(size, size, 1);
+      b.sprite.position.z = tall + size * 0.5;
+      b.beam.material.opacity = this.detail === "low" ? b.look.beamOpacity
+        : beaconOpacity(b.look, t);
     }
 
     if (this.jail) {

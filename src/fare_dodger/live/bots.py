@@ -116,6 +116,10 @@ class Agent:
     idle_until: float = 0.0
     #: Street route while chasing or walking back.
     follower: RouteFollower = field(default_factory=RouteFollower)
+    #: Tags: letter of the spot this agent guards or scrubs, if any.
+    spot: str | None = None
+    #: Tags: heading for (or standing at) a wet spot to scrub it.
+    scrubbing: bool = False
 
 
 class BountyHunters:
@@ -212,41 +216,59 @@ class BountyHunters:
     def advance(self, t: float, dt: float, dodgers: list[tuple[Point, bool]]) -> None:
         """Move every Bounty Hunter for ``dt`` seconds. ``dodgers`` are the Dodgers still in
         play: position, and whether on foot (only those can be seen and chased)."""
-        step = self.cfg.walk_speed_mps * dt
-        for agent in self.agents:
-            on_foot = agent.trip is None
-            in_sight = [
-                pos
-                for pos, foot in dodgers
-                if foot and on_foot and distance(agent.pos, pos) <= self.cfg.sight_radius_m
-            ]
-            dodger = min(in_sight, key=lambda p: distance(agent.pos, p), default=None)
-            if dodger is not None:
-                if not agent.chasing:
-                    agent.follower.reset()
-                agent.chasing, agent.plan, agent.returning_to = True, None, None
-                agent.pos = self.world.walk_towards(agent.follower, agent.pos, dodger, step)
-                continue
-            if agent.chasing:
-                agent.chasing = False
-                nearest = self.world.nearest_node(agent.pos)
-                agent.returning_to = nearest if nearest is not None else agent.node
+        if t < self.cfg.start_seconds + self.cfg.bot_wait_real_s * self.cfg.time_scale:
+            return
+        step = self.cfg.walk_speed_mps * self.cfg.bot_walk_factor * dt
+        for index, agent in enumerate(self.agents):
+            self._advance_agent(agent, index, t, dt, dodgers, step)
+
+    def _advance_agent(
+        self,
+        agent: Agent,
+        index: int,
+        t: float,
+        dt: float,
+        dodgers: list[tuple[Point, bool]],
+        step: float,
+    ) -> None:
+        """Move one Bounty Hunter (the body of :meth:`advance`)."""
+        on_foot = agent.trip is None
+        in_sight = [
+            pos
+            for pos, foot in dodgers
+            if foot and on_foot and distance(agent.pos, pos) <= self.cfg.sight_radius_m
+        ]
+        dodger = min(in_sight, key=lambda p: distance(agent.pos, p), default=None)
+        if dodger is not None:
+            if not agent.chasing:
                 agent.follower.reset()
-            spot = self._held_spot(agent, t)
-            if spot is not None:  # at the reported station: walk to the door
-                if agent.returning_to is None:
-                    agent.returning_to = agent.node
-                    agent.follower.reset()
-                agent.pos = self.world.walk_towards(agent.follower, agent.pos, spot, step)
-                continue
-            if agent.returning_to is not None:
-                home = self.world.node_xy[agent.returning_to]
-                agent.pos = self.world.walk_towards(agent.follower, agent.pos, home, step)
-                if agent.pos == home:
-                    agent.node, agent.returning_to = agent.returning_to, None
-                    agent.needs_replan = True
-                continue
-            self._follow(agent, t, step)
+            agent.chasing, agent.plan, agent.returning_to = True, None, None
+            agent.pos = self.world.walk_towards(agent.follower, agent.pos, dodger, step)
+            return
+        if agent.chasing:
+            agent.chasing = False
+            nearest = self.world.nearest_node(agent.pos)
+            agent.returning_to = nearest if nearest is not None else agent.node
+            agent.follower.reset()
+        spot = self._post(agent, index, t)
+        if spot is not None:  # at the reported station: walk to the door
+            if agent.returning_to is None:
+                agent.returning_to = agent.node
+                agent.follower.reset()
+            agent.pos = self.world.walk_towards(agent.follower, agent.pos, spot, step)
+            return
+        if agent.returning_to is not None:
+            home = self.world.node_xy[agent.returning_to]
+            agent.pos = self.world.walk_towards(agent.follower, agent.pos, home, step)
+            if agent.pos == home:
+                agent.node, agent.returning_to = agent.returning_to, None
+                agent.needs_replan = True
+            return
+        self._follow(agent, t, step)
+
+    def _post(self, agent: Agent, index: int, t: float) -> Point | None:
+        """Where ``agent`` stands once idle at its station (``None``: it keeps moving)."""
+        return self._held_spot(agent, t)
 
     def _held_spot(self, agent: Agent, t: float) -> Point | None:
         """Where a Dodger is held (a fine, the jail), if this Bounty Hunter has reached the
@@ -287,7 +309,7 @@ class BountyHunters:
         if agent.plan is None and not agent.needs_replan:
             if t < agent.idle_until:
                 return
-            agent.target = self._search_target(t)
+            agent.target = self._pick_target(agent, t)
         # Plan from when it can be at its station: it may still be walking there.
         late = distance(agent.pos, self.world.node_xy[agent.node]) / self.cfg.walk_speed_mps
         agent.plan = self._plan(agent.node, agent.target, t + late)
@@ -303,6 +325,10 @@ class BountyHunters:
             if isinstance(leg, RideLeg) and leg.trip == trip:
                 return distance(agent.pos, start) <= self.cfg.board_radius_m
         return True
+
+    def _pick_target(self, agent: Agent, t: float) -> int:
+        """The next station an idle ``agent`` searches."""
+        return self._search_target(t)
 
     def _search_target(self, t: float) -> int:
         """A station the Dodger could be at now, given the last ping (any before one)."""

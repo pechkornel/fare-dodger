@@ -54,15 +54,45 @@
     <span class="team bots"><b id="score-bots">0</b> <span id="them-name">Bots</span></span>
     <!-- The Dodger's only sense of the Bounty Hunters beyond the street: how far. -->
     <span id="threat" class="threat" hidden></span>
+    <!-- Tags only: one chip per spot, the goal and the team counts. -->
+    <div id="tracker" hidden>
+      <span id="tr-dodgers" class="tr-team" title="Dodgers still free"></span>
+      <span id="tr-spots" class="tr-spots"></span>
+      <span class="tr-right"><span id="tr-goal" class="tr-goal"></span>
+        <span id="tr-hunters" class="tr-team" title="Bounty Hunters"></span></span>
+    </div>
   </div>
+
+  <!-- Tags only: short alert banners under the top bar (they never take input). -->
+  <div id="alert" role="status" aria-live="polite" hidden></div>
+
+  <!-- Guided first round only: what to do next, with a way out. -->
+  <div id="coach" class="panel" role="status" aria-live="polite" hidden>
+    <span id="coach-text"></span>
+    <button id="coach-skip" type="button">Skip</button>
+  </div>
+
+  <!-- Tags only: the four spots A to D under the round timer, and what holding Q would do. -->
+  <div id="tag-line" class="panel" hidden></div>
+  <div id="tag-hint" class="panel" hidden></div>
 
   <canvas id="minimap" class="panel" width="220" height="220" hidden></canvas>
   <div id="goal-arrow" class="edge-arrow goal" hidden>
     <span class="arrow"><i id="goal-pointer">➤</i></span><span id="goal-dist"></span>
   </div>
+  <div id="spot-arrow" class="edge-arrow spot" hidden>
+    <span class="arrow"><i id="spot-pointer">➤</i></span><span id="spot-dist"></span>
+  </div>
   <div id="ping-arrow" class="edge-arrow" hidden>
     <span class="arrow"><i id="ping-pointer">➤</i></span><span id="ping-dist"></span>
   </div>
+
+  <!-- Tags: the one button that does the best thing here (hold to tag, get off, board...). -->
+  <button id="action-btn" type="button" hidden>
+    <span class="ring"></span>
+    <span class="label"><b id="action-title"></b><small id="action-detail"></small></span>
+    <kbd id="action-key">Space</kbd>
+  </button>
 
   <!-- Get on / get off switch: blue to ride, red to get off. Click it or press E. -->
   <button id="ride-toggle" type="button" hidden>
@@ -89,7 +119,8 @@
   <div id="help" class="panel">
     <b>WASD</b> walk · <b>Shift</b> sprint · <b>E</b> next ride / get off / take a 📦 ·
     <b>1 to 6</b> pick a departure (hover: see its way) ·
-    <b>T</b> buy ticket · <b>C</b> coffee · <b>+ or -</b> or wheel zoom · <b>right-drag</b> turn
+    <b>T</b> buy ticket · <b>C</b> coffee · <span id="help-tag" hidden><b>Q</b> hold to tag or
+    scrub · </span><b>+ or -</b> or wheel zoom · <b>right-drag</b> turn
     the map · <b>N</b> north up · <b>Enter</b> next round · <b>F</b> follow · <b>M</b> sound ·
     <b>Esc</b> menu
   </div>
@@ -101,7 +132,10 @@
       <div id="result-emoji" class="big-emoji"></div>
       <h1 id="result-title"></h1>
       <p id="result-text"></p>
+      <p id="result-bank" hidden></p>
       <p id="result-stats" class="muted"></p>
+      <canvas id="recap" hidden></canvas>
+      <p id="recap-line" class="muted" hidden></p>
       <div id="history" class="history"></div>
       <button id="again" type="button">Next round (Enter)</button>
       <button id="to-menu" class="secondary" type="button" hidden>Main menu</button>
@@ -152,12 +186,18 @@
           <button type="button" class="length" data-rounds="3">Quick · best of 3</button>
           <button type="button" class="length" data-rounds="6">Long · best of 6</button>
         </div>
+        <div class="menu-row" id="mode-row">
+          <span>Mode</span>
+          <button type="button" class="length" data-mode="tags">Tags</button>
+          <button type="button" class="length" data-mode="classic">Classic</button>
+        </div>
         <div class="menu-row" id="detail">
           <span>Detail</span>
           <button type="button" class="length" data-detail="low">Low</button>
           <button type="button" class="length" data-detail="high">High</button>
         </div>
         <button type="button" id="play-solo">🎮 Play solo against bots</button>
+        <button type="button" id="play-tutorial" class="secondary">Tutorial: your first round</button>
         <div class="menu-row">
           <span>Create a game</span>
           <button type="button" class="size" data-size="1">1v1</button>
@@ -173,7 +213,19 @@
       <p id="menu-error" class="danger" hidden></p>
       <details class="how">
         <summary>How to play</summary>
-        <ul>
+        <!-- Tags mode: three cards per side, drawn by app.js from how-core.js. -->
+        <div id="how-tags" class="how-tags">
+          <div class="how-tabs" role="tablist" id="how-tabs"></div>
+          <div class="how-cards" id="how-cards"></div>
+          <div class="how-dots" id="how-dots" aria-hidden="true"></div>
+        </div>
+        <ul id="how-tags-list">
+          <li>First past half the points wins. Sides switch at halftime, and after a tie you
+            play every round until one team leads by two. Empty places are played by bots.</li>
+          <li>Tag spots to win the round as a Dodger. As a Bounty Hunter, guard the spots and
+            catch every Dodger.</li>
+        </ul>
+        <ul id="how-classic-list" hidden>
           <li>Two teams play rounds of about 4 minutes, each on a different district: one team
             runs, the other hunts (with extra bots), and a random team runs first. Empty
             places are played by bots.</li>
@@ -187,6 +239,8 @@
             the nearest one is (red: close, green: far).</li>
           <li><b>Bounty Hunter:</b> catch the Dodger on foot or on the same vehicle. You only see
             them up close; follow the reports on the minimap and the arrow at the screen edge.</li>
+        </ul>
+        <ul class="how-controls">
           <li class="desk-only"><b>WASD</b> move (up is the top of your screen) · <b>right-drag</b> turn the map ·
             <b>N</b> north up · <b>E</b> or the switch (bottom right) get on / get off / stay on
             · <b>1 to 6</b> pick a departure · <b>+ or -</b> zoom · <b>middle click</b> ping a spot for

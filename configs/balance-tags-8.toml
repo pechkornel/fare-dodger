@@ -1,0 +1,36 @@
+# Spree 8 for Tags (task 9, part 2): finalists around area 500, ping 600, guard 40.
+[base]
+mode = "tags"
+tag_area_m = 500.0
+tag_hunter_extra = 0
+tag_ping_every_s = 600
+tag_guard_m = 40.0
+tag_round_real_s = 170.0
+
+[[variant]]
+name = "round150"
+tag_round_real_s = 150.0
+
+[[variant]]
+name = "round160"
+tag_round_real_s = 160.0
+
+[[variant]]
+name = "ping900"
+tag_ping_every_s = 900
+
+[[variant]]
+name = "gap150"
+tag_min_gap_m = 150.0
+
+[[variant]]
+name = "area450"
+tag_area_m = 450.0
+
+[[variant]]
+name = "area600"
+tag_area_m = 600.0
+
+[[variant]]
+name = "guard25"
+tag_guard_m = 25.0

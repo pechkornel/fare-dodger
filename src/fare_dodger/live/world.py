@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from fare_dodger.config import Area
 from fare_dodger.geo import metres_per_degree
-from fare_dodger.live.shapes import Hops, smooth_path
+from fare_dodger.live.shapes import MAX_DETOUR, MAX_DETOUR_SLACK_M, Hops, smooth_path
 from fare_dodger.live.streets import RouteFollower, StreetGraph, along
 from fare_dodger.modes import Mode
 from fare_dodger.network.timetable import Timetable
@@ -33,6 +33,9 @@ if TYPE_CHECKING:
     from fare_dodger.live.water import WaterMask
 
 Point = tuple[float, float]
+
+#: Modes that drive on streets, so a hop over water can be rerouted over a bridge.
+STREET_MODES = frozenset({Mode.BUS, Mode.TROLLEYBUS, Mode.TRAM})
 
 
 def distance(a: Point, b: Point) -> float:
@@ -47,6 +50,17 @@ def step_towards(a: Point, b: Point, max_step: float) -> Point:
     """Move from ``a`` towards ``b`` by at most ``max_step`` metres."""
     d = distance(a, b)
     return b if d <= max_step else lerp(a, b, max_step / d)
+
+
+def crosses_water(path: list[Point], water: WaterMask, step_m: float = 4.0) -> bool:
+    """Whether a point sampled every ``step_m`` metres along ``path`` is on water."""
+    if water.blocks(path[0]):
+        return True
+    for a, b in itertools.pairwise(path):
+        n = max(1, math.ceil(distance(a, b) / step_m))
+        if any(water.blocks(lerp(a, b, k / n)) for k in range(1, n + 1)):
+            return True
+    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +144,8 @@ class World:
         self._stop_points: list[list[Point]] = []
         #: Per pattern, per hop: the path from one stop to the next and its cumulative lengths.
         self._paths: list[list[tuple[list[Point], list[float]]]] = []
+        #: Per pattern, per hop: ``True`` when it has no shape and is a straight line.
+        self._straight: list[list[bool]] = []
         #: Per station: every point where a vehicle stops there.
         self.platform_xy: list[list[Point]] = [[] for _ in range(n)]
         for p, stops in enumerate(self._stops):
@@ -150,6 +166,7 @@ class World:
                 if points[-1] not in self.platform_xy[node]:
                     self.platform_xy[node].append(points[-1])
             pattern_paths = []
+            self._straight.append([not hop for hop in shaped])
             for i in range(len(stops) - 1):
                 path = shaped[i] or [points[i + 1]]
                 if distance(points[i], path[0]) > 1e-6:
@@ -298,10 +315,60 @@ class World:
                 out.append(path[k])
         return out
 
+    def hop_paths(self, pattern: int) -> list[list[Point]]:
+        """The path of each hop of ``pattern``, stop to stop."""
+        return [path for path, _ in self._paths[pattern]]
+
+    def reroute_wet_hops(self) -> tuple[int, list[str]]:
+        """Send straight (shapeless) hops that cross water over a bridge, along the streets.
+
+        Only street modes (bus, trolleybus, tram) are rerouted: metro and suburban rail run in
+        tunnels or on their own bridges, and a ferry sails. Returns how many hops were
+        rerouted and a line ``"<route>: <stop> to <stop>"`` for each wet hop that stayed
+        straight because no dry street route of reasonable length exists. Needs streets
+        and water; without them nothing changes."""
+        streets, water = self.streets, self.water
+        if streets is None or water is None:
+            return 0, []
+        names = self.tt.node_name
+        done, left = 0, []
+        for p, stops in enumerate(self._stops):
+            if self.tt.pattern_mode(p) not in STREET_MODES:
+                continue
+            for i, straight in enumerate(self._straight[p]):
+                path = self._paths[p][i][0]
+                if not straight or not crosses_water(path, water):
+                    continue
+                a, b = path[0], path[-1]
+                new = smooth_path([a, *streets.route(a, b), b])
+                limit = MAX_DETOUR * distance(a, b) + MAX_DETOUR_SLACK_M
+                cum = [0.0]
+                for q, r in itertools.pairwise(new):
+                    cum.append(cum[-1] + distance(q, r))
+                if cum[-1] <= limit and not crosses_water(new, water):
+                    self._paths[p][i] = (new, cum)
+                    done += 1
+                else:
+                    left.append(
+                        f"{self.tt.pat_route_name[p]}: {names[stops[i]]} to {names[stops[i + 1]]}"
+                    )
+        return done, left
+
     def pattern_path(self, pattern: int) -> list[Point]:
         """The whole path of ``pattern``, stop to stop."""
         hops = self._paths[pattern]
         return [hops[0][0][0], *(q for path, _ in hops for q in path[1:])] if hops else []
+
+    def ride_path(self, pattern: int, board_pos: int, alight_pos: int) -> list[Point]:
+        """The vehicle's path from stop ``board_pos`` to stop ``alight_pos`` of ``pattern``,
+        joined hop by hop like :meth:`pattern_path`."""
+        hops = self._paths[pattern]
+        if alight_pos <= board_pos:
+            return [self._stop_points[pattern][board_pos]]
+        return [
+            hops[board_pos][0][0],
+            *(q for i in range(board_pos, alight_pos) for q in hops[i][0][1:]),
+        ]
 
     def nearest_node(self, p: Point, max_dist: float = math.inf) -> int | None:
         best, best_d = None, max_dist

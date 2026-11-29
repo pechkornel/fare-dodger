@@ -1,0 +1,35 @@
+# Spree 3 for Tags (task 9): the best levers of spree 2, with the bot's feint switched off.
+[base]
+mode = "tags"
+
+[[variant]]
+name = "extra0 ping360 round170 radius30"
+tag_hunter_extra = 0
+tag_ping_every_s = 360
+tag_round_real_s = 170.0
+tag_radius_m = 30.0
+
+[[variant]]
+name = "extra0 ping360 round170 radius30 gap400"
+tag_hunter_extra = 0
+tag_ping_every_s = 360
+tag_round_real_s = 170.0
+tag_radius_m = 30.0
+tag_min_gap_m = 400.0
+
+[[variant]]
+name = "extra1 ping360 round170 radius30 gap400"
+tag_hunter_extra = 1
+tag_ping_every_s = 360
+tag_round_real_s = 170.0
+tag_radius_m = 30.0
+tag_min_gap_m = 400.0
+
+[[variant]]
+name = "extra1 ping360 round170 radius30 gap400 guard40"
+tag_hunter_extra = 1
+tag_ping_every_s = 360
+tag_round_real_s = 170.0
+tag_radius_m = 30.0
+tag_min_gap_m = 400.0
+tag_guard_m = 40.0

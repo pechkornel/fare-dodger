@@ -5,10 +5,11 @@ A hidden-movement chase game played on the **real Budapest public transport time
 **Inspectors** for 12 rounds. Every round is 10 minutes of real weekday service: metro,
 tram, trolleybus and the main bus lines inside the inner districts.
 
-> **Status:** 0.2.0. Phase 1 is the engine: GTFS ingestion, a playable station network, a
+> **Status:** 0.3.0. Phase 1 is the engine: GTFS ingestion, a playable station network, a
 > self-written RAPTOR router, the rules engine, bots and a deterministic simulation runner.
 > Phase 2 is the live game: a real-time browser game in 3D, played online in teams (1v1 to
-> 3v3, bots fill the empty places) and ready to self-host with Docker.
+> 3v3, bots fill the empty places) and ready to self-host with Docker. It has two modes:
+> Tags (the default) and Classic.
 
 ## The game (v0 rules, all configurable)
 
@@ -46,7 +47,8 @@ uv run fare-dodger play --open         # http://127.0.0.1:8000/ (uses configs/li
 ```
 
 A fast, cartoony real-time game on real timetables, played online as a **match** between two
-teams, CS-style.
+teams, CS-style. The default mode is **Tags** ([see below](#tags-mode)). The bullets here
+describe **Classic**, the catch-or-escape game.
 - **Playing together:** the menu offers **Play solo** (you against bots), **Create a game**
   (1v1, 2v2 or 3v3) and **Join a game** by its 4-letter code. In the lobby, players join the
   smaller team and can switch. The host starts the match whenever they like: empty places are
@@ -139,16 +141,56 @@ phone, or a tablet without a mouse, gets the touch layout and desktop looks as b
 - **Slow phone?** `?detail=low` (the default on phones) or `?detail=high` in the address,
   or the Detail row in the menu. `?fps=1` shows the frame rate.
 
+#### Tags mode
+
+Tags is the default mode. Four spots (A to D) lie close together on the map. A Dodger on foot
+holds still near a spot (hold key `Q`, or the Hold button on a phone) for 3 seconds to tag it.
+A tag stays wet for 15 seconds, and hunters can scrub it by holding still there. Two dry tags
+win the round for the Dodgers. The hunters win by catching everyone or when the 2:30 round
+clock runs out. To play the old catch-or-escape game, pick **Classic** in the Mode row of the
+menu, or set `mode = "classic"` in `configs/live.toml` for the server default
+([ADR 0021](docs/decisions/0021-tags-mode.md)).
+
+#### The first minute in Tags
+
+- **The big button** (bottom right) always shows the one best action: hold to tag or scrub
+  a spot, board the departure on your route, get off or stay on, cancel waiting, or buy a
+  ticket. On desktop press **Space** for it (hold it for tag and scrub); **E**, **Q** and
+  **T** still work. On a phone, hold the button.
+- **The tracker** at the top shows spots A to D (white open, yellow being tagged, blue wet
+  with a draining ring, dark dry, grey scrubbed), how many Dodgers are free, how many
+  hunters play, and the goal ("2 to win").
+- **Alerts** flash under the top bar with a sound for tag events, such as "Tag at C! 15 s to
+  scrub" for hunters and "C tagged! Hunters heading to C" for Dodgers.
+- **Beacons and arrows:** tall lettered beams stand over the spots in the 3D view. A spot off
+  screen gets an arrow at the edge with its distance.
+- **The suggested route:** a dotted line shows the quickest way to a spot, with a label like
+  "Tram 4 leaves in 20 s". It uses only what you can see, so it never points at hidden
+  players.
+- **Tutorial:** the first time you press Play solo in Tags, you get a 60 second guided round
+  with one spot and one slow hunter. Skip it any time, and replay it from the menu.
+- **Cards:** the how to play section has three cards each for the Dodger and the Hunter.
+- **Recap:** after a round, the result card draws everyone's trails and the tag events on a
+  small map.
+
+See [ADR 0022](docs/decisions/0022-first-minute.md).
+
 #### Balance sprees
 
 After changing a rule, measure it:
 
 ```sh
-uv run fare-dodger balance            # every variant in configs/balance.toml
+uv run fare-dodger balance                  # the config's mode (Tags): configs/balance-tags.toml
+uv run fare-dodger balance --mode classic   # Classic variants: configs/balance.toml
+uv run fare-dodger balance --mode tags      # Tags variants: configs/balance-tags.toml
 uv run fare-dodger balance --rounds 200 --district "Inner Pest" --only "ping_every_s=240"
 ```
 
-Each variant in [`configs/balance.toml`](configs/balance.toml) changes rules from
+`--mode classic` or `--mode tags` picks the rule family and its variants file. Without
+`--mode`, the mode comes from `configs/live.toml` (Tags).
+
+Each variant in [`configs/balance.toml`](configs/balance.toml) (Classic) or
+[`configs/balance-tags.toml`](configs/balance-tags.toml) (Tags) changes rules from
 `configs/live.toml`. A `[sweep]` lists values for one rule at a time, and a `[[variant]]`
 names a combination. Every variant plays the same bot-only rounds in parallel, on four
 districts at the live random start times. In each round two Dodgers face the bot Bounty
@@ -157,6 +199,11 @@ sees. The ranking aims for the bot Dodger to escape 45% of rounds, about as ofte
 by night, and for standing still to lose. The report is written to
 `results/balance/summary.md`, with every round in `rounds.csv`
 ([ADR 0019](docs/decisions/0019-balance-sprees.md)).
+
+The Tags balance is below its aim: the bot Dodger side wins 37% of rounds against a 50% aim
+(95% interval 31 to 43%). Details and the options left are in
+[ADR 0021](docs/decisions/0021-tags-mode.md) and
+[`docs/overnight/tags-balance.md`](docs/overnight/tags-balance.md).
 
 Every command takes `-c configs/default.toml`, which documents every network and rule
 setting. `--rule key=value` overrides a single rule for a simulation. The config pins the
@@ -174,10 +221,17 @@ user) with a Compose file: a `game` service on port **8001**, and an optional `t
 git clone https://github.com/pechkornel/fare-dodger.git && cd fare-dodger
 cp .env.example .env            # set PUID/PGID (`id -u`, `id -g`) and, for the tunnel, the token
 mkdir -p data                   # the feed, OpenStreetMap layers and built networks live here
-docker compose up -d --build    # the game on http://<server>:8001/
+docker compose up -d --build    # the game on http://127.0.0.1:8001/ (on the server)
 docker compose --profile tunnel up -d   # also start cloudflared
 docker compose logs -f game
 ```
+
+The game listens on `127.0.0.1` by default (`GAME_BIND`), so only this machine and the tunnel
+reach it. Before the first `docker compose up`, check that `GAME_SUBNET` (default 10.213.77.0/24)
+does not overlap a Docker network already on the host (`docker network ls`, then
+`docker network inspect <name>`). To play from other machines on your network, set
+`GAME_BIND=0.0.0.0` in `.env` and run `docker compose up -d` again. This is also the rollback if
+you relied on the old LAN address: set `GAME_BIND=0.0.0.0` and restart.
 
 - **First start:** the game downloads the BKK feed (62 MB) and builds the first district.
   Then it downloads the other districts' OpenStreetMap streets, buildings, cafés and water in
@@ -195,18 +249,23 @@ docker compose logs -f game
   waits for it.
 - **Cloudflare Tunnel:** create a tunnel in Cloudflare Zero Trust (Networks > Tunnels), copy
   its token into `CLOUDFLARE_TUNNEL_TOKEN` in `.env`, and give it a public hostname pointing at
-  `http://game:8001`. WebSockets work through tunnels without extra settings. To reach the game
-  only through the tunnel, set `GAME_BIND=127.0.0.1`.
+  `http://game:8001`. WebSockets work through tunnels without extra settings. The game is
+  published on `127.0.0.1` only by default (`GAME_BIND`), so it is reached through the tunnel;
+  the tunnel does not need the host port.
 - **Safety caps** (environment variables in `.env`):
 
   | Variable | Default | What |
   |---|---:|---|
   | `FARE_DODGER_MAX_MATCHES` | 20 | rooms (lobbies and matches) at once. When the server is full, a room whose players have all been away for at least half their seat hold is closed for a new game (the one away the longest). If there is none, the game is refused |
-  | `FARE_DODGER_MAX_MATCHES_PER_IP` | 2 | rooms one address can be in at once. A room counts against the address that created or joined it (`CF-Connecting-IP` behind the tunnel) |
+  | `FARE_DODGER_MAX_MATCHES_PER_IP` | 2 | rooms one address can be in at once. A room counts against the address that created or joined it (`CF-Connecting-IP` behind the tunnel). An IPv6 address counts by its /64 network, an IPv4-mapped IPv6 address as its IPv4 address |
   | `FARE_DODGER_IDLE_S` | 120 | a room closes after this many seconds without input from anyone (five times that during a match) |
   | `FARE_DODGER_RESUME_S` | 60 | seconds a player who lost the connection can take their place back, before a bot does |
   | `FARE_DODGER_RESUME_SOLO_S` | 120 | the same for a solo match, which is paused while its player is away |
-  | `FARE_DODGER_TRUSTED_PROXIES` | loopback and private ranges | comma-separated CIDRs; `CF-Connecting-IP` is believed only from a connection that comes from one of them. Empty means the default, `none` trusts nobody |
+  | `FARE_DODGER_TRUSTED_PROXIES` | the tunnel's address (`TUNNEL_IP`) in compose; loopback and private ranges outside compose | comma-separated CIDRs; `CF-Connecting-IP` is believed only from a connection that comes from one of them. Empty means the default, `none` trusts nobody |
+  | `GAME_SUBNET`, `TUNNEL_IP` | 10.213.77.0/24, 10.213.77.10 | the compose network and the tunnel's fixed address in it. Change both if the subnet clashes with another network |
+
+  Resume and leave attempts are limited to 30 a minute per address (grouped the same way).
+  This is a constant, not a setting.
 
   The numbers must be positive (the two room caps whole numbers). Empty means the default;
   any other value stops the server at startup with a message naming the variable.
@@ -214,12 +273,13 @@ docker compose logs -f game
   A room closes when its last player's seat is given up: when the seat hold runs out, at
   once on a leave, or at the idle limit. A closed WebSocket alone does not close a room.
 
-  `CF-Connecting-IP` is believed only when the connection comes from a trusted proxy. Behind
-  the tunnel the default covers it, because cloudflared reaches the game from a private Docker
-  address. Anything else that can reach the game from a private address (another container, or
-  a machine on your local network) could send the header itself and dodge the per-address cap.
-  So keep `GAME_BIND=127.0.0.1`, which does not publish the game on your network, or narrow
-  `FARE_DODGER_TRUSTED_PROXIES` to the tunnel's own address.
+  `CF-Connecting-IP` is believed only when the connection comes from a trusted proxy. In
+  compose the tunnel container has a fixed address (`TUNNEL_IP`), and only that address is
+  trusted. A connection through the published port does not come from `TUNNEL_IP`, so it counts
+  by its own address and cannot set the header. Outside compose the code default trusts
+  loopback and private ranges; there, anything that reaches the game from a private address
+  (another container, a machine on your local network) could send the header itself and dodge
+  the per-address cap, so narrow `FARE_DODGER_TRUSTED_PROXIES` to your proxy.
 - **Memory:** measured on the first start (Docker, cold network cache, feed and OSM layers
   already downloaded):
   - the Python process peaked at **859 MiB** while building the networks;
@@ -292,13 +352,16 @@ that to 46.5%, close to the 45% balance target.
 ## Development
 
 ```sh
-uv run pytest                 # offline; uses a hand-made GTFS fixture
+uv run pytest -q              # offline; uses a hand-made GTFS fixture
+node --test "tests/js/*.test.mjs"   # front-end tests (Node's built-in runner, no npm install)
 uv run ruff check && uv run ruff format --check && uv run mypy
 uv run pre-commit install     # ruff, mypy and hygiene hooks on commit
 ```
 
 - The tests include a hypothesis property test comparing RAPTOR with a brute-force Dijkstra
   oracle, and a check that the Inspectors' belief never loses the true Dodger.
+- `tests/js` holds the tests for the browser code. Pass the glob, not the directory: on Node 25,
+  `node --test tests/js/` fails. Quote the glob so every shell passes it through unchanged.
 - Tests marked `realdata` compare against the real feed and are skipped when it has not been
   downloaded.
 - CI runs on Ubuntu and Windows. `.gitattributes` enforces LF line endings.

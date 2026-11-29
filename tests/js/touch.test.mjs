@@ -2,8 +2,48 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DIRS, STICK_RADIUS, TAP_SLOP, isTap, stickSector } from
+import { DIRS, STICK_RADIUS, TAP_SLOP, holdButton, holdStep, isTap, stickSector } from
   "../../src/fare_dodger/live/static/touch-core.js";
+
+test("hold button: hidden away from a spot, shown at one", () => {
+  assert.equal(holdButton(null, false).visible, false);
+  assert.equal(holdButton({ spot: "A", action: "tag", progress: null }, false).visible, true);
+});
+
+test("hold button: stays visible while held, even with no spot", () => {
+  assert.equal(holdButton(null, true).visible, true);
+});
+
+test("hold button: label and icon follow the action", () => {
+  const tag = holdButton({ spot: "B", action: "tag", progress: null }, false);
+  const scrub = holdButton({ spot: "C", action: "scrub", progress: null }, false);
+  assert.equal(tag.label, "Tag B");
+  assert.equal(scrub.label, "Scrub C");
+  assert.notEqual(tag.icon, scrub.icon);
+});
+
+test("hold button: the ring is progress in percent, clamped", () => {
+  const p = (progress) => holdButton({ spot: "A", action: "tag", progress }, true).progress;
+  assert.equal(p(null), 0);
+  assert.equal(p(0.4), 40);
+  assert.equal(p(1.7), 100);
+  assert.equal(p(-1), 0);
+});
+
+test("hold step: releases when the spot goes away or changes", () => {
+  const a = { spot: "A", action: "tag", progress: 0.5 };
+  const b = { spot: "B", action: "tag", progress: null };
+  assert.equal(holdStep(a, null, true).release, true);
+  assert.equal(holdStep(a, b, true).release, true);
+  assert.equal(holdStep(a, a, true).release, false);
+});
+
+test("hold step: no release when not holding, and the button hides after a release", () => {
+  const a = { spot: "A", action: "tag", progress: 0.5 };
+  assert.equal(holdStep(a, null, false).release, false);
+  assert.equal(holdStep(a, null, true).button.visible, false);
+  assert.equal(holdStep(a, a, true).button.visible, true);
+});
 
 // A thumb offset at `deg` degrees (0 = right, 90 = down) and `frac` of the radius.
 function at(deg, frac = 0.8) {
@@ -66,4 +106,13 @@ test("tap decision: slop and scrolling", () => {
   assert.equal(isTap(TAP_SLOP + 1, 0, false), false);
   assert.equal(isTap(8, 8, false), false);   // the diagonal is longer than 10
   assert.equal(isTap(0, 0, true), false);    // the sheet scrolled
+});
+
+test("hold button: the text shows the percentage while progress runs", () => {
+  const at = (progress) => holdButton({ spot: "A", action: "tag", progress }, true);
+  assert.equal(at(null).text, "Tag A");
+  assert.equal(at(0).text, "Tag A");
+  assert.equal(at(0.4).text, "40%");
+  assert.equal(at(0.4).label, "Tag A");
+  assert.equal(holdButton(null, true).text, "Hold");
 });

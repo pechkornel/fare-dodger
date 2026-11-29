@@ -71,7 +71,7 @@ function render(status) {
   $("rooms").innerHTML = status.rooms.map((r) => {
     const players = r.players.map((p) => `${esc(p.name)} (${p.team})`).join(", ");
     const state = r.state === "lobby" ? "lobby"
-      : `round ${r.round}, ${r.score[0]}–${r.score[1]}, ${esc(r.district)}${r.over ? " (over)" : ""}`;
+      : `round ${r.round}, ${r.score[0]}:${r.score[1]}, ${esc(r.district)}${r.over ? " (over)" : ""}`;
     return `<tr><td><b>${esc(r.code)}</b></td><td>${r.size}v${r.size}</td><td>${players}</td>` +
       `<td>${state}</td><td>${dur(r.idle_s)}</td>` +
       `<td><button class="small danger" data-close="${esc(r.code)}">Close</button></td></tr>`;

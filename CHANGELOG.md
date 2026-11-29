@@ -6,6 +6,60 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Live game: **Tags mode**. Four spots (A to D) lie in a compact area; Dodgers hold still
+  3 s near a spot to tag it, hunters scrub wet tags, and two dry tags win the round for the
+  Dodgers. The hunters win by catching everyone or when the 2:30 clock runs out. It has a
+  plan phase, tag money and a bonus for finishing a tag, bot Dodgers and hunters for it, a
+  hold button on touch, and a mode row in the menu (ADR 0021).
+- `fare-dodger balance --mode tags` runs the Tags variants (`configs/balance-tags.toml`).
+  The Dodger side wins 37% of bot rounds, below the 50% aim (see ADR 0021 for the options).
+- Live game: **the first minute of a Tags round** (ADR 0022). An objective tracker at the top
+  (spots A to D with states and rings, Dodgers free, hunters, goal), lettered beacons in the
+  3D town and edge arrows with distances, one context action button (also **Space** on
+  desktop) for tag, scrub, board, get off, ticket and cancel, and alert banners with sounds
+  for tag events.
+- Live game: a **suggested route** to the best spot, computed on the server with the RAPTOR
+  router from the player's own view only, drawn on the map with a countdown label such as
+  "Tram 4 leaves in 20 s". It refreshes every 6 real seconds or when the plan breaks.
+- Live game: a start banner with a camera fly-over of the spots, a skippable **60 second
+  tutorial** round (one spot, one slow bot hunter, coach prompts) that "Play solo" offers
+  until it is done, illustrated **how to play cards** for each side, and a round-end **recap**
+  minimap with trails and tag events (sent once after the round, under 20 KB).
+
+### Changed
+- Live game: Tags is the default mode, in the menu and on the server (`mode = "tags"` in
+  `configs/live.toml`). Classic stays selectable in the Mode row of the menu.
+- Live game, desktop: the toast stack under the minimap shows at most 3 toasts for 5 seconds
+  (was 5 for 6 seconds), so it covers less of the map.
+
+### Fixed
+- Live game, 3D view: trees stay off rivers, roads, rail tracks and house footprints. The
+  check that keeps them out now runs only when a park still has spots to plant.
+- Live game, 3D view: street, station and place names are drawn above the houses and
+  vehicles, so they stay readable at zoom 15.5 and 17.
+- Live game: the underground metro is a thin dashed line where it runs under the ground, on
+  the map and the minimap, instead of a solid line over the Danube.
+- Live game: a vehicle with no route shape, whose straight hop would cross water, now takes a
+  bridge route along the streets. Only street vehicles are rerouted; HÉV and ferry hops stay
+  straight. A hop that would be a long detour stays straight.
+
+### Security
+- Deployment: `GAME_BIND` defaults to `127.0.0.1` in `compose.yaml` and `.env.example`, so
+  the game is not published on the LAN by default. The tunnel does not need the host port.
+  Set `GAME_BIND=0.0.0.0` to play on your network.
+- Deployment: in compose the tunnel container has a fixed address (`TUNNEL_IP`, default
+  10.213.77.10 on `GAME_SUBNET` 10.213.77.0/24), and `FARE_DODGER_TRUSTED_PROXIES` defaults
+  to that address alone. Before, every private address was trusted, so the host or a LAN
+  machine reaching the published port (from the Docker gateway) could set `CF-Connecting-IP`
+  and dodge the per-address cap.
+- Live game server: the per-address room cap counts an IPv6 address by its /64 network, and
+  an IPv4-mapped IPv6 address as its IPv4 address.
+- Live game server: resume and leave attempts are limited to 30 a minute per address (the
+  same grouping). Over the limit the socket gets an error and is closed.
+
+## [0.3.0] - 2026-11-29
+
 ### Performance
 - Live game, 3D view: each person is about 12 draw calls instead of about 55. Their parts are
   merged per rigid piece (body, legs, arms, bubble), like the vehicles (5 people, 5 vehicles
@@ -329,6 +383,7 @@ The live game: a real-time, online, 3D version of Fare Dodger, ready to self-hos
 - `configs/default.toml` pins `service_date = "2026-11-17"` so simulations are reproducible;
   a pinned date missing from the feed now gives an error saying how to fix it.
 
-[Unreleased]: https://github.com/pechkornel/fare-dodger/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/pechkornel/fare-dodger/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/pechkornel/fare-dodger/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/pechkornel/fare-dodger/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/pechkornel/fare-dodger/releases/tag/v0.1.0
