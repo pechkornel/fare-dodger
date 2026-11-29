@@ -3,11 +3,12 @@
 import { toonStyle } from "./toon-style.js";
 import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
-import { arrowTarget, bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText,
+import { bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText,
   roundStarted, spotStyle, spreadPoints } from "./tags-core.js";
 import { bestAction } from "./action-core.js";
 import { ALERT_MS, alertFor, nextAlert, pickAlert } from "./alerts-core.js";
 import { trackerModel } from "./tracker-core.js";
+import { arrowTargets, routeGeoJSON, routeLine } from "./route-core.js";
 
 const KEYMAP = {
   KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
@@ -406,6 +407,18 @@ function addOverlays() {
       "text-font": ["Noto Sans Bold"], "text-size": 20, "text-keep-upright": false,
       "text-rotation-alignment": "map", "text-allow-overlap": true },
     paint: { "text-color": "#fff", "text-halo-color": INK, "text-halo-width": 1.5 } });
+  // Tags: the suggested route to the best spot. Walking is dashed, a ride is solid in its mode colour.
+  map.addSource("route", { type: "geojson", data: fc([]) });
+  const rideColor = ["match", ["get", "mode"], ...Object.entries(MODE_COLORS).flat(), "#888"];
+  add({ id: "route-casing", type: "line", source: "route",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#fff", "line-width": 11, "line-opacity": 0.9 } });
+  add({ id: "route-ride", type: "line", source: "route", filter: ["==", ["get", "kind"], "ride"],
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": rideColor, "line-width": 6 } });
+  add({ id: "route-walk", type: "line", source: "route", filter: ["!=", ["get", "kind"], "ride"],
+    layout: { "line-join": "round" },
+    paint: { "line-color": INK, "line-width": 4, "line-dasharray": [1.2, 1.6] } });
   add({ id: "sight", type: "fill", source: "dynamic", filter: ["==", ["get", "kind"], "sight"],
     paint: { "fill-color": "#fa5252", "fill-opacity": 0.1 } });
   add({ id: "sight-edge", type: "line", source: "dynamic",
@@ -850,6 +863,10 @@ function render(s) {
   const alertsOn = s.mode === "tags" && !!s.tags;
   for (const e of s.events) {
     if (e.text) toast(e.kind, e.text);
+    // A Bounty Hunter's tag alert: the arrow to that spot flashes for 2 s.
+    if (alertsOn && e.kind === "tag_done" && s.role === "hunter" && e.spot) {
+      spotFlash.set(e.spot, performance.now() + 2000);
+    }
     // A Tags alert banner brings its own sound: nothing else plays for that event.
     if (alertsOn && showAlert(alertFor(e, s.role, s.tags, s.player?.name))) continue;
     if (e.kind === "inspection") {
@@ -1000,6 +1017,116 @@ let holdRound = null;           // round the hold state belongs to
 function clearTags() {
   for (const m of tagMarkers.values()) m.remove();
   tagMarkers.clear();
+  clearRoute();
+  for (const el of spotArrows) el.hidden = true;
+}
+
+// --- Tags: the suggested route (line on the map, label at the next stop) ---------------------
+
+let routeKey = null;      // the route.key drawn now
+let routeLabel = null;    // maplibre marker with "Tram 4 leaves in 20 s"
+
+function clearRoute() {
+  routeKey = null;
+  if (map?.getSource("route")) map.getSource("route").setData(fc([]));
+  if (routeLabel) { routeLabel.remove(); routeLabel = null; }
+}
+
+function renderRoute(route) {
+  if (!route) { clearRoute(); return; }
+  // The line is redrawn only when the route changes, not on every snapshot.
+  if (route.key !== routeKey) {
+    routeKey = route.key;
+    map.getSource("route")?.setData(routeGeoJSON(route));
+  }
+  // The label sits at the stop and counts down; while riding the line alone is enough.
+  const next = route.next;
+  const text = next && !next.riding && next.kind === "ride"
+    ? routeLine(route, document.body.classList.contains("touch")) : "";
+  if (!text) {
+    if (routeLabel) { routeLabel.remove(); routeLabel = null; }
+    return;
+  }
+  if (!routeLabel) {
+    const el = document.createElement("div");
+    el.className = "route-label";
+    routeLabel = new maplibregl.Marker({ element: el, anchor: "bottom" })
+      .setLngLat(lngLat(next.pos)).addTo(map);
+  }
+  const el = routeLabel.getElement();
+  if (el.textContent !== text) el.textContent = text;
+  if (el.dataset.at !== next.pos.join()) {
+    el.dataset.at = next.pos.join();
+    routeLabel.setLngLat(lngLat(next.pos));
+  }
+}
+
+// --- Tags: edge arrows towards the spots (arrowTargets picks which) --------------------------
+
+const spotArrows = [];    // the .edge-arrow.spot elements: #spot-arrow first, others on demand
+const spotFlash = new Map();   // letter -> time (ms) the flash ends
+
+function spotArrowEl(i) {
+  while (spotArrows.length <= i) {
+    if (!spotArrows.length) { spotArrows.push($("spot-arrow")); continue; }
+    const el = $("spot-arrow").cloneNode(true);
+    el.removeAttribute("id");
+    for (const n of el.querySelectorAll("[id]")) n.removeAttribute("id");
+    el.hidden = true;
+    $("spot-arrow").after(el);
+    spotArrows.push(el);
+  }
+  return spotArrows[i];
+}
+
+function renderSpotArrows(s) {
+  const running = s.mode === "tags" && s.status === "running" && s.tags;
+  const here = s.tags?.here?.spot;
+  const touchOn = document.body.classList.contains("touch");
+  const targets = running
+    ? arrowTargets(s.tags, s.role, s.tags.route, touchOn).filter((sp) => sp.letter !== here)
+    : [];
+  const now = performance.now();
+  const n = Math.max(targets.length, spotArrows.length, 1);
+  for (let i = 0; i < n; i++) {
+    const el = spotArrowEl(i);
+    const spot = targets[i];
+    edgeArrow(el, el.querySelector("i"), el.querySelector("span:last-child"),
+      spot ? spot.pos : null, s,
+      spot ? `${spot.letter} · ${fmtDist(spot.distance_m ?? metresBetween(s.player.pos, spot.pos))}` : "");
+    el.classList.toggle("flash", !!spot && (spotFlash.get(spot.letter) ?? 0) > now);
+  }
+  separateArrows(spotArrows.filter((el) => !el.hidden));
+}
+
+// Arrows for spots in the same direction would sit on top of each other: slide each one
+// along its screen edge until it clears the ones placed before it.
+function separateArrows(els) {
+  const W = 92;
+  const H = 76;
+  const width = map.getContainer().clientWidth;
+  const height = map.getContainer().clientHeight;
+  const placed = [];
+  for (const el of els) {
+    let x = parseFloat(el.style.left);
+    let y = parseFloat(el.style.top);
+    const horiz = el.dataset.edge !== "v";
+    const clash = (cx, cy) => placed.some((p) => Math.abs(p.x - cx) < W && Math.abs(p.y - cy) < H);
+    if (clash(x, y)) {
+      const x0 = x;
+      const y0 = y;
+      for (let i = 1; i <= 8; i++) {
+        const d = i * (horiz ? W : H) * (i % 2 ? 1 : -1);
+        const cx = horiz ? x0 + d : x0;
+        const cy = horiz ? y0 : y0 + d;
+        if (cx < W / 2 || cx > width - W / 2 || cy < H / 2 || cy > height - H / 2) continue;
+        if (!clash(cx, cy)) { x = cx; y = cy; break; }
+      }
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+    }
+    placed.push({ x, y });
+  }
 }
 
 // Q down or up. Only sent when it changes (key repeat is ignored).
@@ -1024,6 +1151,7 @@ function renderTags(s, round) {
   document.body.classList.toggle("tags", tagsMode);   // phone layout rules (style.css)
   $("tag-line").hidden = true;   // the tracker row replaced the status line
   renderTracker(tags ? s : null);
+  renderRoute(tags && s.status === "running" ? tags.route : null);
   if (!tags) {
     clearTags();
     clearAlerts();
@@ -2045,9 +2173,7 @@ function renderPingArrow(s) {
   const goal = s.delivery && s.status === "running" ? s.delivery.pos : null;
   edgeArrow($("goal-arrow"), $("goal-pointer"), $("goal-dist"), goal, s);
   // Tags: the nearest spot worth walking to (open for Dodgers, wet for hunters).
-  const spot = s.mode === "tags" && s.status === "running" ? arrowTarget(s.tags, s.role) : null;
-  edgeArrow($("spot-arrow"), $("spot-pointer"), $("spot-dist"), spot ? spot.pos : null, s,
-    spot ? `${spot.letter} · ${fmtDist(spot.distance_m ?? metresBetween(s.player.pos, spot.pos))}` : "");
+  renderSpotArrows(s);
 }
 
 // Zoomed in and tilted, a far point can lie beyond the horizon, where project() returns
@@ -2074,12 +2200,23 @@ function edgeArrow(el, pointer, label, target, s, text = "") {
   // The frame the arrow runs along: clear of the top bar and the bottom controls.
   // On touch the frame follows the measured overlays (the map padding).
   const pad = touch?.padding();
-  const left = pad ? pad.left + 34 : 60;
-  const right = box.width - (pad ? pad.right + 34 : 60);
+  const side = pad && document.body.classList.contains("tags") ? 64 : 34;   // room for the label
+  let left = pad ? pad.left + side : 60;
+  // Desktop Tags: up to four spot arrows, so keep them off the HUD panel on the left.
+  if (!pad && document.body.classList.contains("tags") && !$("hud").hidden) {
+    left = Math.max(left, $("hud").getBoundingClientRect().right - box.left + 34);
+  }
+  const right = box.width - (pad ? pad.right + side : 60);
   // Tags: the status line (and on a phone the toast row) sits under the top strip.
   const tagRows = document.body.classList.contains("tags") ? 44 : 0;
-  const top = (pad ? pad.top + 34 : 110) + tagRows;
-  let bottom = box.height - (pad ? pad.bottom + 34 : 120);
+  let top = (pad ? pad.top + 34 : 110) + tagRows;
+  // Desktop Tags: the tracker row makes the top bar tall; the arrow (with its label) hangs
+  // 36 px around its anchor, so keep the anchor that far under the bar.
+  if (!pad && tagRows && !$("tracker").hidden) {
+    top = Math.max(top, $("tracker").getBoundingClientRect().bottom - box.top + 48);
+  }
+  // Desktop Tags: the arrow's label hangs below its anchor, clear of the help panel.
+  let bottom = box.height - (pad ? pad.bottom + 34 : tagRows ? 160 : 120);
   if (tagRows && matchMedia("(orientation: portrait)").matches) {
     // The padding is scaled down when the overlays are tall: keep the label above the sheet.
     const sheet = parseFloat(document.body.style.getPropertyValue("--sheet-top")) || 0;
@@ -2109,6 +2246,7 @@ function edgeArrow(el, pointer, label, target, s, text = "") {
   const t = Math.min(tx, ty);
   el.style.left = `${cx + sx * t}px`;
   el.style.top = `${cy + sy * t}px`;
+  el.dataset.edge = ty <= tx ? "h" : "v";   // which screen edge it sits on
   pointer.style.transform = `rotate(${Math.atan2(sy, sx)}rad)`;
   label.textContent = text || fmtDist(metresBetween(from, target));
   el.hidden = false;
