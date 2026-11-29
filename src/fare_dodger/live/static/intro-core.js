@@ -33,6 +33,20 @@ export function startBanner(role, tags, round) {
   };
 }
 
+// Pure: the round label for match `m` ({ round, regulation, overtime }). The tutorial has no
+// rounds, so it says "Tutorial". `short` picks "Round 1/2" over "Round 1 of 2".
+export function roundLabel(m, tutorial, short = false) {
+  if (tutorial) return "Tutorial";
+  if (short) return m.overtime ? `Overtime ${m.round}` : `Round ${m.round}/${m.regulation}`;
+  return m.overtime ? `Overtime · round ${m.round}` : `Round ${m.round} of ${m.regulation}`;
+}
+
+// Pure: the small line over the plan banner. The tutorial skips the round number.
+export function planKicker(tutorial, round, roleLabel, place) {
+  const head = tutorial ? "Plan · Tutorial" : `Plan · round ${round}`;
+  return `${head} · ${roleLabel} · ${place}`;
+}
+
 // Pure: the camera steps of the plan-phase fly-over. `spots` is [{pos: [lat, lon]}], `me` is
 // [lat, lon], `planS` the plan length in seconds, `widthPx` the map width. Returns
 // [{center: [lat, lon], zoom, bearing, ms}]: an overview, one step per spot, the player.

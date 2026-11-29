@@ -5,7 +5,9 @@ import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
 import { bankText, holdChanged, holdHint, normalizeMode, pingEvery,
   roundStarted, spotStyle, spreadPoints } from "./tags-core.js";
-import { coachStep, flyPlan, markTutorialDone, startBanner, tutorialDone } from "./intro-core.js";
+import {
+  coachStep, flyPlan, markTutorialDone, planKicker, roundLabel, startBanner, tutorialDone,
+} from "./intro-core.js";
 import { bestAction } from "./action-core.js";
 import { ALERT_MS, alertFor, nextAlert, pickAlert } from "./alerts-core.js";
 import { trackerModel } from "./tracker-core.js";
@@ -212,6 +214,7 @@ async function openGame(hello) {
     if (old) await leaveSeat(old);
     clearSession();
     shownRound = null;
+    flownRound = null;
     match = null;
     connect(hello);
   } finally {
@@ -302,6 +305,7 @@ function startFlyOver(s, round) {
 // Back to the menu: drop the connection and the saved place (the match is over for us).
 function goToMenu() {
   endFlyOver();
+  flownRound = null;
   dropConnection();
   clearSession();
   for (const k of Object.keys(keys)) keys[k] = false;
@@ -946,7 +950,8 @@ function render(s) {
       lastRecap = { round: match.round, recap: e.recap };
       if (!$("overlay").hidden) drawRecap(s);
     }
-    if (e.text) toast(e.kind, e.text);
+    // The action button already shows the tag percentage: no "Tagging A" toast.
+    if (e.text && !(alertsOn && e.kind === "tag_started")) toast(e.kind, e.text);
     // A Bounty Hunter's tag alert: the arrow to that spot flashes for 2 s.
     if (alertsOn && e.kind === "tag_done" && s.role === "hunter" && e.spot) {
       spotFlash.set(e.spot, performance.now() + 2000);
@@ -987,7 +992,7 @@ function render(s) {
   renderMarks(s.marks || []);
   renderGround(s, toy);
   town.update(s);
-  renderScore(match);
+  renderScore(match, inTutorial(s));
   renderHud(s);
   renderTimer(s, match);
   renderCountdown(s, match);
@@ -1329,12 +1334,13 @@ function renderPlayer(p, role) {
   if (el.textContent !== face) el.textContent = face;
 }
 
-function renderScore(m) {
+function renderScore(m, tutorial) {
   $("score-you").textContent = m.score.you;
   $("score-bots").textContent = m.score.them;
   $("them-name").textContent = m.names.them;
-  const round = m.overtime ? `Overtime · round ${m.round}` : `Round ${m.round} of ${m.regulation}`;
-  $("round").textContent = round;
+  document.querySelector("#topbar .team.you").hidden = tutorial;
+  document.querySelector("#topbar .team.bots").hidden = tutorial;
+  $("round").textContent = roundLabel(m, tutorial);
   $("role").textContent = ROLE_LABEL[m.role];
   $("role").className = `chip role ${m.role}`;
   $("district").textContent = `📍 ${world.name}`;
@@ -1651,6 +1657,8 @@ function showResult(s, m) {
     $("result-stats").textContent = "";
     $("result-bank").hidden = true;
     $("history").innerHTML = "";
+    $("recap").hidden = true;
+    $("recap-line").hidden = true;
     $("overlay").hidden = false;
     return;
   }
@@ -1749,6 +1757,7 @@ function nextRound() {
 }
 
 function restart() {
+  flownRound = null;
   setFollow(true);
   send({ type: "restart" });
 }
@@ -1937,6 +1946,7 @@ function renderCoach(s) {
   if (tutorial && over) finishTutorial();
   const on = tutorial && !over;
   el.hidden = !on;
+  document.body.classList.toggle("coaching", on);
   if (!on) { coachKey = ""; return; }
   const text = coachStep(s, currentAction, document.body.classList.contains("touch"), !!cinematic);
   $("coach-text").hidden = !text;
@@ -1995,8 +2005,7 @@ function renderTimer(s, m) {
   $("round-timer").parentElement.classList.toggle("low", real <= 30 && s.status === "running");
   const free = s.runners.total > 1
     ? ` · ${s.runners.total - s.runners.caught}/${s.runners.total} free` : "";
-  $("round-label").textContent =
-    (m.overtime ? `Overtime ${m.round}` : `Round ${m.round}/${m.regulation}`) + free;
+  $("round-label").textContent = roundLabel(m, inTutorial(s), true) + free;
 }
 
 function renderCountdown(s, m) {
@@ -2017,11 +2026,11 @@ function renderCountdown(s, m) {
   const what = $("countdown-what");
   if (s.mode === "tags") {
     const b = startBanner(m.role, s.tags, m.round);
-    const key = `${b.title}|${b.line}|${b.round}|${m.role}`;
+    const key = `${b.title}|${b.line}|${b.round}|${m.role}|${inTutorial(s)}`;
     if (what.dataset.key !== key) {
       what.dataset.key = key;
-      what.innerHTML = `<small>Plan · round ${esc(b.round)} · ${esc(ROLE_LABEL[m.role])} · ` +
-        `${esc(world.name)}</small><b>${esc(b.title)}</b><span>${esc(b.line)}</span>`;
+      what.innerHTML = `<small>${esc(planKicker(inTutorial(s), b.round, ROLE_LABEL[m.role],
+        world.name))}</small><b>${esc(b.title)}</b><span>${esc(b.line)}</span>`;
     }
   } else {
     delete what.dataset.key;
@@ -2146,13 +2155,16 @@ function pressAction() {
   else if (a.msg) send(a.msg);
 }
 
+let heldByPointer = false;   // this pointer started a hold, so its click is not a press
 {
   const btn = $("action-btn");
   btn.addEventListener("pointerdown", (ev) => {
     ev.preventDefault();   // no focus: Space would click the button a second time
     unlock();
+    heldByPointer = false;
     const a = currentAction;
     if (!a || !a.hold || actionPointer !== null) return;
+    heldByPointer = true;
     actionPointer = ev.pointerId;
     btn.setPointerCapture(ev.pointerId);
     pressAction();
@@ -2165,6 +2177,8 @@ function pressAction() {
     });
   }
   btn.addEventListener("click", () => {
+    // The click after a hold ends must not press whatever one-shot action came next.
+    if (heldByPointer) { heldByPointer = false; return; }
     if (currentAction && !currentAction.hold) pressAction();
   });
   btn.addEventListener("contextmenu", (ev) => ev.preventDefault());

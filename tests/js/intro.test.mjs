@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { coachStep, flyPlan, markTutorialDone, startBanner, tutorialDone } from
+import {
+  coachStep, flyPlan, markTutorialDone, planKicker, roundLabel, startBanner, tutorialDone,
+} from
   "../../src/fare_dodger/live/static/intro-core.js";
 
 const A = { letter: "A", pos: [47.5, 19.05], state: "open" };
@@ -164,4 +166,20 @@ test("tutorial storage that throws never throws", () => {
   assert.equal(markTutorialDone(broken), false);
   assert.equal(tutorialDone(null), false);
   assert.equal(markTutorialDone(undefined), false);
+});
+
+test("roundLabel: tutorial says Tutorial, else the round in both lengths", () => {
+  const m = { round: 1, regulation: 2, overtime: false };
+  assert.equal(roundLabel(m, true), "Tutorial");
+  assert.equal(roundLabel(m, true, true), "Tutorial");
+  assert.equal(roundLabel(m, false), "Round 1 of 2");
+  assert.equal(roundLabel(m, false, true), "Round 1/2");
+  const ot = { round: 3, regulation: 2, overtime: true };
+  assert.equal(roundLabel(ot, false), "Overtime · round 3");
+  assert.equal(roundLabel(ot, false, true), "Overtime 3");
+});
+
+test("planKicker: no round number in the tutorial", () => {
+  assert.equal(planKicker(true, 1, "Dodger", "Buda"), "Plan · Tutorial · Dodger · Buda");
+  assert.equal(planKicker(false, 2, "Hunter", "Buda"), "Plan · round 2 · Hunter · Buda");
 });
