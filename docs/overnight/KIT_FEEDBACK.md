@@ -17,3 +17,4 @@ Ideas for claude-kit from the overnight run, 2026-11-29.
   paths such as `results/`, so the format check count changes while agents work.
 - A shared "API notes" file in the scratchpad, appended after each merge, worked well for
   briefing parallel implementers on what earlier tasks built.
+- The overnight brief expects a `kit:designer` agent, but the installed kit (0.2.1) has none. The LOOK step ran on a general-purpose agent with a designer brief. A designer agent (Playwright screenshots at desktop and phone, look at the PNGs, report by severity) would fit the cycle.

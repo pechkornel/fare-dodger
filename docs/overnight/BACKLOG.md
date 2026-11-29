@@ -24,3 +24,20 @@ Low findings and follow-ups from the overnight run, 2026-11-29.
   heading per type.
 - No server-level test for an untrusted IPv4-mapped peer (`::ffff:198.51.100.20`); only the
   `address_key` unit test covers that mapping.
+
+## From the Tags review (low)
+
+- No per-socket message rate cap on the WebSocket (pre-existing). `hold` is not throttled;
+  each message is a cheap bool, but a cap (drop past N a second) would stop floods.
+- Bot scrubbers count as holding within `tag_radius_m / 2` while still walking towards the
+  spot; human hunters must stand still (`HOLD_STILL_M`). Bots finish a scrub about 1 s early.
+- `FEINT_PROB = 0.0` turns off the bot Dodger's decoy path in production; it stays as a
+  tuning lever (ADR 0021). Remove it if a later spree confirms feints never help.
+- Tags balance is 37% bot Dodger wins against the 50% aim. Next levers: sweep the bot
+  constants (`GUARD_PENALTY_S`, `HOLD_SHARE`, scrubbers per spot, `FEINT_PROB`), or an owner
+  call on `tags_to_win = 1` or a longer round. The sweep configs
+  `configs/balance-tags-2.toml` to `-8.toml` can go once that is decided.
+- Tags minimap: the four letters still sit close together in the compact 500 m area on the
+  district-scale minimap. Centring and zooming the minimap on the spot area would read better.
+- Tags phone plan banner shows a doubled shadow box; wet pins stack the letter and "💧13"
+  tightly at 46px; the desktop spot arrow label can sit close to the help bar.

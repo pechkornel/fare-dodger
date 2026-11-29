@@ -36,3 +36,27 @@ One entry per feature: result, time, what broke, what fixed it, fix rounds.
 - State at the stall: feature 0 merged. Feature 1 tasks 1 to 6 merged on `fix/view-bugs-2`
   (task 0 sweep, 7 and 8 open). Feature 2 tasks 1 to 8 and 10 merged on `feat/tags`
   (9, 11, 12, 13 open).
+
+## Feature 2: Tags objective mode (02:10 to 02:30, then 09:25 to about 11:30)
+
+- Result: done, merged ahead of feature 1 (view bugs was still in its sweep; the two touch
+  different code, and merging first let feature 3 start). Balance is partial: 37% bot Dodger
+  wins against the 50% aim.
+- Built with 13 implementer tasks (1 and 10 in parallel, then 3 to 8 in parallel, then 9, 11,
+  12, 13), a test-engineer pass (17 edge tests, no bugs found) and two fix rounds.
+- Balance: the first tuning gave 11% because the spots spread over the whole district and the
+  Dodgers started at its edge. Lead decision: spots in a compact area (`tag_area_m` 500 m)
+  with the Dodgers at its edge. Eight sprees in all, each about 2 minutes; still Dodger 0 wins
+  everywhere. Final 37% (CI 31 to 43%), day 39%, night 32%. Details in
+  `docs/overnight/tags-balance.md` and ADR 0021.
+- Review: 2 high (the ping interval came from the server config, so a classic room under a
+  Tags server showed the wrong ping bar; a hunter could see a tag start because the
+  "scrubbed" label flipped early), 3 medium, cheap lows. All fixed with regression tests in
+  fix round 1.
+- Look: the plan banner never hid in Tags (CSS specificity), the phone banner covered the stop
+  sheet, spots were invisible at the default zoom and looked like stations. Fixed in round 2
+  (pins, edge arrow to the nearest useful spot, bank line, goal text).
+- What broke: round 1 and round 2 ran in parallel and both added exports to `tags-core.js`, so
+  the rebase conflicted in the import lines and the test file; resolved by hand (union of the
+  imports, both test blocks). The usage limit stalled the run from about 02:30 to 09:25.
+- Fix rounds: 2 (plus 1 balance re-tune).
