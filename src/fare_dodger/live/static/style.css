@@ -361,7 +361,70 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
 
 body.in-menu #hud, body.in-menu #help, body.in-menu #topbar, body.in-menu #minimap,
 body.in-menu #ride-toggle, body.in-menu .edge-arrow, body.in-menu #feed,
+body.in-menu #alert,
 body.in-menu #follow { display: none !important; }
+
+/* --- Tags: objective tracker (second row of the top bar) ------------------------------- */
+body:not(.touch) #topbar:has(#tracker:not([hidden])) { flex-wrap: wrap; justify-content: center;
+  min-width: 540px; box-sizing: border-box; }
+#tracker { flex: 1 0 100%; width: 0; min-width: 100%; display: flex; align-items: center; justify-content: center;
+  gap: 18px; padding-top: 4px; border-top: 2px dashed rgba(43, 33, 24, 0.25); }
+#tracker[hidden] { display: none; }
+.tr-spots { display: flex; gap: 16px; padding: 5px 0; }
+.tr-team { font-size: 16px; white-space: nowrap; min-width: 70px; }
+.tr-team .gone { filter: grayscale(1); opacity: 0.4; }
+.tr-team .short { display: none; }
+#tr-dodgers { text-align: right; }
+.tr-right { display: flex; align-items: center; gap: 10px; min-width: 150px; }
+.tr-goal { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;
+  white-space: nowrap; }
+.tr-chip { position: relative; width: 38px; height: 38px; border-radius: 50%; display: grid;
+  place-items: center; background: var(--fill, #fff); border: 3px solid var(--edge, var(--ink));
+  color: var(--ink); font-weight: 700; font-size: 16px; line-height: 1;
+  box-shadow: 2px 2px 0 var(--ink); --p: 0; --ringc: var(--ink); }
+.tr-chip i { position: absolute; right: -4px; bottom: -4px; min-width: 15px; height: 15px;
+  border-radius: 999px; background: #fff; border: 2px solid var(--ink); font-style: normal;
+  font-size: 10px; display: grid; place-items: center; }
+.tr-chip i:empty { display: none; }
+.tr-chip.open { background: #fff; --edge: var(--ink); }
+.tr-chip.dry { color: #fff; }
+.tr-chip.scrubbed { color: #868e96; text-decoration: line-through; }
+.tr-chip.pulse { animation: spotpulse2 0.7s ease-in-out infinite; }
+@keyframes spotpulse2 { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+.tr-chip.ringed::after { content: ""; position: absolute; inset: -8px; border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(var(--ringc) calc(var(--p) * 1%), rgba(43, 33, 24, 0.18) 0);
+  -webkit-mask: radial-gradient(circle closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask: radial-gradient(circle closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
+/* Phone: the tracker is its own panel under the top bar row (the button grid takes the
+   right of the bar), and the HUD strip moves down by its height. */
+body.touch #tracker { position: absolute; left: 0; top: calc(100% + 6px); width: auto; min-width: 0;
+  right: auto; box-sizing: border-box; width: calc(100vw - 24px - var(--sal) - var(--sar));
+  gap: 8px; padding: 4px 8px; border: 3px solid var(--ink); border-radius: 16px;
+  background: var(--paper); box-shadow: var(--shadow); }
+body.touch .tr-spots { gap: 10px; padding: 4px 0; }
+body.touch .tr-chip { width: 34px; height: 34px; font-size: 15px; }
+body.touch .tr-team { min-width: 0; font-size: 14px; }
+body.touch .tr-team .full { display: none; }
+body.touch .tr-team .short { display: inline; }
+body.touch .tr-right { min-width: 0; gap: 6px; }
+body.touch .tr-goal { font-size: 12px; white-space: normal; text-align: center; line-height: 1.1;
+  max-width: 58px; }
+body.touch.has-tracker #hud { top: calc(var(--sat) + 172px); }
+.tr-chip.wet, .tr-chip.scrubbing { font-size: 13px; }
+
+/* --- Tags: alert banner ------------------------------------------------------------------ */
+#alert { position: absolute; top: 140px; left: 50%; transform: translateX(-50%); z-index: 1150;
+  width: max-content; max-width: min(560px, calc(100vw - 24px)); padding: 8px 20px; text-align: center;
+  font-weight: 700; font-size: 20px; border: 3px solid var(--ink); border-radius: 16px;
+  box-shadow: var(--shadow); background: var(--paper); pointer-events: none; }
+#alert[hidden] { display: none; }
+#alert.pop { animation: alertpop 0.3s ease-out; }
+#alert.good { background: #d3f9d8; }
+#alert.bad { background: #ffd8d8; }
+#alert.info { background: var(--paper); }
+@keyframes alertpop { 0% { transform: translateX(-50%) scale(0.8); opacity: 0; }
+  100% { transform: translateX(-50%) scale(1); opacity: 1; } }
 
 /* --- main menu ---------------------------------------------------------------------- */
 #menu { position: absolute; inset: 0; z-index: 3000; display: grid; place-items: center;

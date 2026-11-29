@@ -4,7 +4,9 @@ import { toonStyle } from "./toon-style.js";
 import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
 import { arrowTarget, bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText,
-  roundStarted, spotStyle, spreadPoints, statusText } from "./tags-core.js";
+  roundStarted, spotStyle, spreadPoints } from "./tags-core.js";
+import { ALERT_MS, alertFor, nextAlert, pickAlert } from "./alerts-core.js";
+import { trackerModel } from "./tracker-core.js";
 
 const KEYMAP = {
   KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
@@ -97,7 +99,9 @@ async function applyPointer() {
   document.body.classList.toggle("touch", coarse.matches);
   $("follow").textContent = label("Follow me (F)", "Follow me");
   if (coarse.matches) {
-    touchLoading ??= import("./touch.js").then((m) => { touch = m.initTouch(touchContext); });
+    touchLoading ??= import("./touch.js").then((m) => {
+      touch = m.initTouch(touchContext);
+    });
     await touchLoading;
     if (coarse.matches) touch.enable();
   } else if (touch) {
@@ -840,8 +844,11 @@ function render(s) {
     if (!loading) loadDistrict(match.district);
     return; // draw once the district's map is in
   }
+  const alertsOn = s.mode === "tags" && !!s.tags;
   for (const e of s.events) {
-    toast(e.kind, e.text);
+    if (e.text) toast(e.kind, e.text);
+    // A Tags alert banner brings its own sound: nothing else plays for that event.
+    if (alertsOn && showAlert(alertFor(e, s.role, s.tags, s.player?.name))) continue;
     if (e.kind === "inspection") {
       const ok = e.text.includes("valid");
       burst(ok ? "good" : "bad");
@@ -1011,9 +1018,11 @@ function renderTags(s, round) {
   const tags = tagsMode ? s.tags : null;
   $("help-tag").hidden = !tagsMode;
   document.body.classList.toggle("tags", tagsMode);   // phone layout rules (style.css)
-  $("tag-line").hidden = !tags;
+  $("tag-line").hidden = true;   // the tracker row replaced the status line
+  renderTracker(tags ? s : null);
   if (!tags) {
     clearTags();
+    clearAlerts();
     $("tag-hint").hidden = true;
     if (holding) holding = false;
     prevHere = null;
@@ -1022,8 +1031,8 @@ function renderTags(s, round) {
   // The spot went away under a held key: let go (the server stopped it as well).
   if (holdChanged(prevHere, tags.here, holding)) setHold(false);
   prevHere = tags.here;
-  $("tag-line").textContent = statusText(tags);
-  const hint = s.status === "running" ? holdHint(tags, s.role, document.body.classList.contains("touch")) : null;
+  const hint = s.status === "running"
+    ? holdHint(tags, s.role, document.body.classList.contains("touch")) : null;
   $("tag-hint").hidden = !hint;
   if (hint) $("tag-hint").textContent = hint;
   const seen = new Set();
@@ -1661,6 +1670,93 @@ function renderCountdown(s, m) {
   $("countdown-what").textContent = s.mode === "tags"
     ? planText(m.round, ROLE_LABEL[m.role], world.name, s.tags)
     : `Round ${m.round} · you are the ${ROLE_LABEL[m.role]} · ${world.name}`;
+}
+
+// --- Tags: objective tracker (#tracker in the top bar) --------------------------------------
+
+const RING_COLOR = { tag: "#e0a800", wet: "#1f78d1" };
+let trackerKey = "";
+
+function renderTracker(s) {
+  const el = $("tracker");
+  el.hidden = !s;
+  document.body.classList.toggle("has-tracker", !!s);
+  if (!s) { trackerKey = ""; return; }
+  const m = trackerModel(s.tags, s.runners, s.role);
+  const spots = $("tr-spots");
+  const key = m.spots.map((c) => c.letter).join("");
+  if (key !== trackerKey) {   // one chip per spot, built once per round
+    trackerKey = key;
+    spots.innerHTML = m.spots.map(() => '<span class="tr-chip"><b></b><i></i></span>').join("");
+  }
+  m.spots.forEach((c, i) => {
+    const chip = spots.children[i];
+    chip.className = `tr-chip ${c.state}${c.pulse ? " pulse" : ""}`;
+    chip.title = c.title;
+    chip.style.setProperty("--p", c.ring == null ? "0" : String(Math.round(c.ring * 100)));
+    chip.style.setProperty("--ringc", c.ringKind ? RING_COLOR[c.ringKind] : "var(--ink)");
+    chip.classList.toggle("ringed", c.ring != null);
+    const fill = spotStyle(s.tags.spots[i]);
+    chip.style.setProperty("--fill", fill.fill);
+    chip.style.setProperty("--edge", fill.ring);
+    // Open and tagging chips show the letter, wet ones the drop and seconds, dry a check.
+    const main = c.state === "open" || c.state === "tagging" || c.state === "scrubbed"
+      ? c.letter : c.icon;
+    chip.firstChild.textContent = main;
+    chip.lastChild.textContent = main === c.letter ? "" : c.letter;
+  });
+  const { free, caught } = m.dodgers;
+  $("tr-dodgers").innerHTML =
+    `<span class="full">${"🏃".repeat(free)}<span class="gone">${"🏃".repeat(caught)}</span></span>` +
+    `<span class="short">🏃${free}/${free + caught}</span>`;
+  $("tr-goal").textContent = m.goal;
+  $("tr-hunters").innerHTML = `<span class="full">🤠 ×${m.hunters}</span>` +
+    `<span class="short">🤠${m.hunters}</span>`;
+}
+
+// --- Tags: alert banners (#alert) -------------------------------------------------------------
+
+let alertNow = null;       // the alert on screen
+let alertQueue = [];       // lower priority ones waiting
+let alertTimer = null;
+
+function drawAlert() {
+  const el = $("alert");
+  el.hidden = !alertNow;
+  if (!alertNow) return;
+  el.textContent = alertNow.text;
+  el.className = alertNow.tone;
+  void el.offsetWidth;   // restart the pop animation for a replacing alert
+  el.classList.add("pop");
+  const bar = ($("tracker").hidden ? $("topbar") : $("tracker")).getBoundingClientRect();
+  el.style.top = `${Math.round(bar.bottom + 8)}px`;
+}
+
+function alertEnded() {
+  ({ current: alertNow, queue: alertQueue } = nextAlert(alertQueue));
+  drawAlert();
+  if (alertNow) alertTimer = setTimeout(alertEnded, ALERT_MS);
+}
+
+// Shows (or queues) an alert. Returns true when the event has one, so that its own sound
+// is played here and nowhere else.
+function showAlert(a) {
+  if (!a) return false;
+  ({ current: alertNow, queue: alertQueue } = pickAlert(alertNow, alertQueue, a));
+  if (alertNow === a) {
+    drawAlert();
+    clearTimeout(alertTimer);
+    alertTimer = setTimeout(alertEnded, ALERT_MS);
+    if (a.sound) play(a.sound);
+  }
+  return true;
+}
+
+function clearAlerts() {
+  clearTimeout(alertTimer);
+  alertNow = null;
+  alertQueue = [];
+  $("alert").hidden = true;
 }
 
 // --- get on / get off switch (blue: riding or getting on, red: getting off) ----------------

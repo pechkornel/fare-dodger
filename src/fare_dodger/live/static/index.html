@@ -54,7 +54,17 @@
     <span class="team bots"><b id="score-bots">0</b> <span id="them-name">Bots</span></span>
     <!-- The Dodger's only sense of the Bounty Hunters beyond the street: how far. -->
     <span id="threat" class="threat" hidden></span>
+    <!-- Tags only: one chip per spot, the goal and the team counts. -->
+    <div id="tracker" hidden>
+      <span id="tr-dodgers" class="tr-team" title="Dodgers still free"></span>
+      <span id="tr-spots" class="tr-spots"></span>
+      <span class="tr-right"><span id="tr-goal" class="tr-goal"></span>
+        <span id="tr-hunters" class="tr-team" title="Bounty Hunters"></span></span>
+    </div>
   </div>
+
+  <!-- Tags only: short alert banners under the top bar (they never take input). -->
+  <div id="alert" role="status" aria-live="polite" hidden></div>
 
   <!-- Tags only: the four spots A to D under the round timer, and what holding Q would do. -->
   <div id="tag-line" class="panel" hidden></div>
