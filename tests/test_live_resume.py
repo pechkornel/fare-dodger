@@ -386,6 +386,11 @@ def test_a_full_server_evicts_the_room_that_has_been_away_longest(world: World) 
     with app(world, clock, max_matches=2, max_per_ip=9, resume_s=100.0) as client:
         first = make_away_room(client, clock, "Ann")
         second = make_away_room(client, clock, "Bob")
+        # Both past half the 100 s grace (87 s and 56 s away), neither past the grace, so
+        # both may be evicted and the server has to pick the one away longest.
+        clock.advance(25.0)
+        settle(client)
+        assert first in server_rooms(client) and second in server_rooms(client)
         with client.websocket_connect("/ws") as new:
             new.send_json({"type": "create", "size": 1, "name": "Cy"})
             assert new.receive_json()["type"] == "welcome"
