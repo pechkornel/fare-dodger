@@ -5,7 +5,7 @@ import pytest
 from fare_dodger.config import LiveConfig, NetworkConfig
 from fare_dodger.live.game import hop_underground, split_runs, world_view
 from fare_dodger.live.water import WaterMask
-from fare_dodger.live.world import World, distance
+from fare_dodger.live.world import Point, World, distance
 from fare_dodger.modes import Mode
 from fare_dodger.network.timetable import Timetable
 
@@ -110,3 +110,20 @@ def test_a_wet_suburban_hop_splits_the_line(world: World, monkeypatch: pytest.Mo
     ends = [world.proj.to_xy(*pt) for pt in (wet["path"][0], wet["path"][-1])]
     starts = [world.proj.to_xy(*pt) for pt in (dry["path"][0], dry["path"][-1])]
     assert min(distance(a, b) for a in ends for b in starts) < 1.0  # the runs touch
+
+
+def test_world_view_computes_hop_paths_once_per_pattern(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+    real = world.hop_paths
+
+    def counting(pattern: int) -> list[list[Point]]:
+        calls.append(pattern)
+        return real(pattern)
+
+    monkeypatch.setattr(world, "hop_paths", counting)
+    monkeypatch.setattr(world.tt, "pattern_mode", lambda _p: Mode.SUBURBAN_RAIL)
+    world.water = WaterMask([], [], (-1e6, -1e6, 1e6, 1e6))
+    world_view(world, LiveConfig())
+    assert len(calls) == len(set(calls))

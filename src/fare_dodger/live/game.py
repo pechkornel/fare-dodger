@@ -1661,14 +1661,17 @@ def split_runs(hops: list[list[Point]], underground: list[bool]) -> list[tuple[b
     return runs
 
 
-def hop_underground(world: World, pattern: int, hop: int) -> bool:
+def hop_underground(world: World, pattern: int, hop: int, path: list[Point] | None = None) -> bool:
     """Whether a hop runs in a tunnel: any metro hop, and a suburban rail hop that is over
-    water on the map (GTFS has no tunnel flag). Trams and buses over water are bridges."""
+    water on the map (GTFS has no tunnel flag). Trams and buses over water are bridges.
+    ``path`` is the hop's path when the caller already has it."""
     mode = world.tt.pattern_mode(pattern)
     if mode is Mode.METRO:
         return True
     if mode is Mode.SUBURBAN_RAIL and world.water is not None:
-        return crosses_water(world.hop_paths(pattern)[hop], world.water)
+        return crosses_water(
+            path if path is not None else world.hop_paths(pattern)[hop], world.water
+        )
     return False
 
 
@@ -1687,7 +1690,7 @@ def world_view(world: World, cfg: LiveConfig) -> dict[str, Any]:
     lines: list[dict[str, Any]] = []
     for p, _ in kept.values():
         hops = world.hop_paths(p)
-        flags = [hop_underground(world, p, i) for i in range(len(hops))]
+        flags = [hop_underground(world, p, i, path) for i, path in enumerate(hops)]
         for flag, run in split_runs(hops, flags):
             lines.append(
                 {
