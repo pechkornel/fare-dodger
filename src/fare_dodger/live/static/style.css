@@ -509,6 +509,18 @@ body.touch.playing .ctx-btn:not([hidden]) { display: flex; }
 }
 .ctx-btn.ticket { right: calc(12px + env(safe-area-inset-right, 0px)); background: #d0ebff; }
 .ctx-btn.coffee { right: calc(76px + env(safe-area-inset-right, 0px)); background: #ffe8cc; }
+/* Tags hold button: a third slot, with a progress ring (--prog 0..100) around it. */
+.ctx-btn.tag { right: calc(140px + env(safe-area-inset-right, 0px)); touch-action: none;
+  --prog: 0; background: #ffd84a; }
+.ctx-btn.tag.held { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink);
+  background: #ffc700; }
+.ctx-btn.tag::after {
+  content: ""; position: absolute; inset: -8px; border-radius: 21px; pointer-events: none;
+  background: conic-gradient(var(--ink) calc(var(--prog) * 1%), rgba(43, 33, 24, 0.22) 0);
+  -webkit-mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box;
+  mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box;
+  padding: 4px;
+}
 .ctx-icon { font-size: 22px; line-height: 1.1; pointer-events: none; }
 .ctx-price { font-size: 12px; font-weight: 700; line-height: 1.1; pointer-events: none; }
 /* Follow me: thumb sized, above the joystick zone and above the departures sheet. */
@@ -685,6 +697,16 @@ body.touch .toast { padding: 6px 10px; font-size: 14px; border-radius: 14px;
 body.touch #reconnect { top: calc(var(--strip-bottom) + 8px); left: calc(52px + var(--sal));
   transform: none; font-size: 15px; padding: 6px 14px; }
 
+/* Tags on a phone: the status line sits in the feed's band (the feed moves down one row), the
+   button label replaces the hint, and the plan banner floats over the middle of the map. */
+body.touch.tags #tag-line { top: calc(var(--strip-bottom) + 8px); left: calc(52px + var(--sal));
+  transform: none; font-size: 13px; padding: 3px 10px; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; max-width: calc(100vw - 52px - 128px - var(--sal) - var(--sar)); }
+body.touch.tags #feed { top: calc(var(--strip-bottom) + 44px); }
+body.touch #tag-hint { display: none; }
+body.touch #countdown.plan { inset: 36dvh auto auto 50%; max-width: calc(100vw - 24px); }
+body.touch #countdown.plan .what { white-space: normal; text-align: center; font-size: 14px; }
+
 /* Banners fit 390 px. */
 body.touch #burst-text { font-size: 30px; padding: 56px 58px; max-width: calc(100vw - 24px); }
 body.touch #burst.caught #burst-text { font-size: 24px; }
@@ -766,6 +788,9 @@ body.touch .big-emoji { font-size: 52px; }
     -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   /* One message at a time: the screen is short and the player is just below. */
   body.touch #feed .toast ~ .toast { display: none; }
+  body.touch.tags #tag-line { top: calc(var(--sat) + 66px); left: calc(352px + var(--sal));
+    max-width: calc(100vw - 352px - 320px - var(--sal) - var(--sar)); }
+  body.touch.tags #feed { top: calc(var(--sat) + 102px); }
   body.touch #minimap, .mini-icon { right: auto; left: calc(12px + var(--sal)); }
   body.touch .maplibregl-ctrl-bottom-right { left: calc(132px + var(--sal)); }
   /* Sheet: a column on the right, above sprint and the ride toggle. */
@@ -781,6 +806,7 @@ body.touch .big-emoji { font-size: 52px; }
   .ctx-btn { bottom: calc(24px + var(--sab)); }
   .ctx-btn.ticket { right: calc(216px + var(--sar)); }
   .ctx-btn.coffee { right: calc(280px + var(--sar)); }
+  .ctx-btn.tag { right: calc(344px + var(--sar)); }
   .joy-zone { width: 40vw; height: 40dvh; }
   body.touch.has-sheet .joy-zone { height: 40dvh; }
   body.touch #follow { bottom: calc(20px + var(--sab)); }

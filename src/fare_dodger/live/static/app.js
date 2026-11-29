@@ -1001,6 +1001,7 @@ function renderTags(s) {
   tagsMode = s.mode === "tags" && !!s.tags;
   const tags = tagsMode ? s.tags : null;
   $("help-tag").hidden = !tagsMode;
+  document.body.classList.toggle("tags", tagsMode);   // phone layout rules (style.css)
   $("tag-line").hidden = !tags;
   if (!tags) {
     clearTags();
@@ -1013,7 +1014,7 @@ function renderTags(s) {
   if (holdChanged(prevHere, tags.here, holding)) setHold(false);
   prevHere = tags.here;
   $("tag-line").textContent = statusText(tags);
-  const hint = s.status === "running" ? holdHint(tags, s.role, false) : null;
+  const hint = s.status === "running" ? holdHint(tags, s.role, document.body.classList.contains("touch")) : null;
   $("tag-hint").hidden = !hint;
   if (hint) $("tag-hint").textContent = hint;
   const seen = new Set();

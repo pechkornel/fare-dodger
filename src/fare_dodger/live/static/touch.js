@@ -6,7 +6,7 @@
 // getMap(), isPlaying(), selectedTrip(), selectTrip(trip), waitForTrip(trip) }.
 
 import { isMuted, toggleMute, unlock } from "./sound.js";
-import { DIRS, MOVE_KEYS, STICK_RADIUS, isTap, stickSector } from "./touch-core.js";
+import { DIRS, MOVE_KEYS, STICK_RADIUS, holdStep, isTap, stickSector } from "./touch-core.js";
 
 const PHONE_PIXEL_RATIO = 1;
 const DESKTOP_PIXEL_RATIO_CAP = 1.5;   // same as MAX_PIXEL_RATIO in app.js
@@ -252,7 +252,10 @@ export function initTouch(ctx) {
   const icons = {};          // the button elements by name, built on first enable()
   let boundMap = null;       // the map the compass and long press listen to
   let needle = null;
-  const wanted = { ticket: null, coffee: null };
+  const wanted = { ticket: null, coffee: null, tag: null };
+  let tagHeld = false;       // the Tags hold button is down (and the server was told)
+  let tagId = null;          // the pointer holding it
+  let prevTag = null;        // tags.here of the previous snapshot
 
   function button(cls, label, parent) {
     const b = el("button", cls, parent);
@@ -319,28 +322,81 @@ export function initTouch(ctx) {
       btn.hidden = true;
       btn.addEventListener("click", () => ctx.send({ type }));
     }
-    Object.assign(icons, { cluster, sound, compass, full, ticket, coffee, showSound });
+    // Tags: hold to tag a spot (Dodger) or scrub it (hunter). The ring fills with progress.
+    const tag = button("ctx-btn tag", "Hold to tag", document.body);
+    el("span", "ctx-icon", tag);
+    el("span", "ctx-price", tag);
+    tag.hidden = true;
+    tag.addEventListener("pointerdown", (ev) => {
+      if (tagId !== null || !ctx.isPlaying() || !wanted.tag) return;
+      ev.preventDefault();
+      tagId = ev.pointerId;
+      tag.setPointerCapture(ev.pointerId);
+      tagSet(true);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      tag.addEventListener(type, (ev) => {
+        if (ev.pointerId !== tagId) return;
+        tagId = null;
+        tagSet(false);
+      });
+    }
+    tag.addEventListener("contextmenu", (ev) => ev.preventDefault());
+    Object.assign(icons, { cluster, sound, compass, full, ticket, coffee, tag, showSound });
     context(wanted);
   }
 
+  // Down or up on the hold button. Only sent when it changes.
+  function tagSet(on) {
+    if (on === tagHeld) return;
+    tagHeld = on;
+    ctx.send({ type: "hold", on });
+    drawTag(holdStep(prevTag, wanted.tag, tagHeld).button);
+  }
+
+  function drawTag(b) {
+    const tag = icons.tag;
+    if (!tag) return;
+    tag.hidden = !b.visible;
+    tag.classList.toggle("held", tagHeld);
+    tag.setAttribute("aria-label", b.label);
+    tag.style.setProperty("--prog", String(b.progress));
+    tag.firstChild.textContent = b.icon;
+    tag.lastChild.textContent = b.label;
+  }
+
+  // Screen lock, page hide, socket loss: let go (tell the server unless it is gone anyway).
+  releaseHooks.push(() => {
+    tagId = null;
+    if (tagHeld) { tagHeld = false; ctx.send({ type: "hold", on: false }); }
+    prevTag = null;
+    drawTag(holdStep(null, wanted.tag, false).button);
+  });
+
   // app.js calls this on every snapshot: the price when a button applies, else null.
-  function context({ ticket = null, coffee = null }) {
+  function context({ ticket = null, coffee = null, tag = null }) {
     wanted.ticket = ticket;
     wanted.coffee = coffee;
+    wanted.tag = tag;
     if (!icons.ticket) return;
+    const step = holdStep(prevTag, tag, tagHeld);
+    if (step.release) { tagId = null; tagSet(false); }
+    prevTag = tag;
+    drawTag(step.button);
     for (const [name, price] of [["ticket", ticket], ["coffee", coffee]]) {
       const btn = icons[name];
       btn.hidden = price == null;
       if (price != null) btn.lastChild.textContent = `${price} Ft`;
     }
     icons.showSound();
-    document.body.classList.toggle("has-ctx", ticket != null || coffee != null);
+    document.body.classList.toggle("has-ctx", ticket != null || coffee != null || step.button.visible);
   }
 
   // --- phone layout: departures sheet, HUD strip, minimap sizes, help card ----------------
 
   const HELP_TEXT = "Left thumb: move · hold ⚡ to sprint · tap a departure to see it, " +
-    "tap again to wait · long press the map to ping · pinch to zoom, two fingers to turn";
+    "tap again to wait · long press the map to ping · pinch to zoom, two fingers to turn · " +
+    "Tags: stand on a spot and hold the brush button to tag it (hunters scrub it)";
 
   // The minimap is small, big (portrait only) or folded to an icon. Landscape starts folded.
   let miniChoice = null;
