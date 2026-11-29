@@ -149,6 +149,30 @@ clock runs out. To play the old catch-or-escape game, pick **Classic** in the Mo
 menu, or set `mode = "classic"` in `configs/live.toml` for the server default
 ([ADR 0021](docs/decisions/0021-tags-mode.md)).
 
+#### The first minute in Tags
+
+- **The big button** (bottom right) always shows the one best action: hold to tag or scrub
+  a spot, board the departure on your route, get off or stay on, cancel waiting, or buy a
+  ticket. On desktop press **Space** for it (hold it for tag and scrub); **E**, **Q** and
+  **T** still work. On a phone, hold the button.
+- **The tracker** at the top shows spots A to D (white open, yellow being tagged, blue wet
+  with a draining ring, dark dry, grey scrubbed), how many Dodgers are free, how many
+  hunters play, and the goal ("2 to win").
+- **Alerts** flash under the top bar with a sound for tag events, such as "Tag at C! 15 s to
+  scrub" for hunters and "C tagged! Hunters heading to C" for Dodgers.
+- **Beacons and arrows:** tall lettered beams stand over the spots in the 3D view. A spot off
+  screen gets an arrow at the edge with its distance.
+- **The suggested route:** a dotted line shows the quickest way to a spot, with a label like
+  "Tram 4 leaves in 20 s". It uses only what you can see, so it never points at hidden
+  players.
+- **Tutorial:** the first time you press Play solo in Tags, you get a 60 second guided round
+  with one spot and one slow hunter. Skip it any time, and replay it from the menu.
+- **Cards:** the how to play section has three cards each for the Dodger and the Hunter.
+- **Recap:** after a round, the result card draws everyone's trails and the tag events on a
+  small map.
+
+See [ADR 0022](docs/decisions/0022-first-minute.md).
+
 #### Balance sprees
 
 After changing a rule, measure it:
