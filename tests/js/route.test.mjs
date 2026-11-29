@@ -128,6 +128,27 @@ test("arrowTargets without a route leads with the nearest open spot for a Dodger
   assert.equal(out[0].letter, arrowTarget(t, "dodger").letter);
 });
 
+test("routeGeoJSON starts the first walk leg at the player", () => {
+  const r = route(null, { legs: [
+    { kind: "walk", mode: "walk", path: [[47.5, 19.0], [47.5, 19.01], [47.51, 19.02]] },
+    { kind: "ride", mode: "tram", path: [[47.51, 19.02], [47.52, 19.03]] },
+  ] });
+  const fc = routeGeoJSON(r, [47.505, 19.005]);
+  assert.deepEqual(fc.features[0].geometry.coordinates[0], [19.005, 47.505]);
+  assert.equal(fc.features[0].geometry.coordinates.length, 3);
+  // The input is untouched and the ride leg is not moved.
+  assert.deepEqual(r.legs[0].path[0], [47.5, 19.0]);
+  assert.deepEqual(fc.features[1].geometry.coordinates[0], [19.02, 47.51]);
+});
+
+test("routeGeoJSON leaves a first ride leg alone", () => {
+  const r = route(null, { legs: [
+    { kind: "ride", mode: "tram", path: [[47.5, 19.0], [47.52, 19.03]] },
+  ] });
+  assert.deepEqual(routeGeoJSON(r, [47.4, 19.4]).features[0].geometry.coordinates[0],
+    [19.0, 47.5]);
+});
+
 test("arrowTargets without tags is empty", () => {
   assert.deepEqual(arrowTargets(null, "dodger", null, false), []);
 });

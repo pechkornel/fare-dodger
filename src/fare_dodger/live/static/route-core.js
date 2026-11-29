@@ -34,17 +34,20 @@ export function routeLine(route, touch) {
 }
 
 // Pure: a FeatureCollection with one LineString per leg ([lon, lat]; the route sends
-// [lat, lon]). Legs with fewer than two points are skipped.
-export function routeGeoJSON(route) {
+// [lat, lon]). Legs with fewer than two points are skipped. With `start` ([lat, lon], the
+// player) the first leg, when it is a walk, begins there: the line shortens as you walk.
+export function routeGeoJSON(route, start = null) {
   const features = [];
-  for (const leg of route?.legs ?? []) {
-    if (!leg.path || leg.path.length < 2) continue;
+  (route?.legs ?? []).forEach((leg, i) => {
+    if (!leg.path || leg.path.length < 2) return;
+    const path = start && i === 0 && leg.kind === "walk"
+      ? [start, ...leg.path.slice(1)] : leg.path;
     features.push({
       type: "Feature",
       properties: { kind: leg.kind, mode: leg.mode },
-      geometry: { type: "LineString", coordinates: leg.path.map(([lat, lon]) => [lon, lat]) },
+      geometry: { type: "LineString", coordinates: path.map(([lat, lon]) => [lon, lat]) },
     });
-  }
+  });
   return { type: "FeatureCollection", features };
 }
 

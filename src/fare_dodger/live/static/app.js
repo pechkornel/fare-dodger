@@ -1137,20 +1137,25 @@ function clearTags() {
 // --- Tags: the suggested route (line on the map, label at the next stop) ---------------------
 
 let routeKey = null;      // the route.key drawn now
+let routePos = "";        // the player position the first walk leg was drawn from
 let routeLabel = null;    // maplibre marker with "Tram 4 leaves in 20 s"
 
 function clearRoute() {
   routeKey = null;
+  routePos = "";
   if (map?.getSource("route")) map.getSource("route").setData(fc([]));
   if (routeLabel) { routeLabel.remove(); routeLabel = null; }
 }
 
-function renderRoute(route) {
+function renderRoute(route, pos) {
   if (!route) { clearRoute(); return; }
-  // The line is redrawn only when the route changes, not on every snapshot.
-  if (route.key !== routeKey) {
+  // The line is redrawn when the route changes, or while the first leg is a walk and you
+  // move (its start follows you, so the line shortens). Not on every snapshot otherwise.
+  const walking = route.legs?.[0]?.kind === "walk" && pos ? pos.join() : "";
+  if (route.key !== routeKey || walking !== routePos) {
     routeKey = route.key;
-    map.getSource("route")?.setData(routeGeoJSON(route));
+    routePos = walking;
+    map.getSource("route")?.setData(routeGeoJSON(route, walking ? pos : null));
   }
   // The label sits at the stop and counts down; while riding the line alone is enough.
   const next = route.next;
@@ -1279,7 +1284,7 @@ function renderTags(s, round) {
   document.body.classList.toggle("tags", tagsMode);   // phone layout rules (style.css)
   $("tag-line").hidden = true;   // the tracker row replaced the status line
   renderTracker(tags ? s : null);
-  renderRoute(tags && s.status === "running" ? tags.route : null);
+  renderRoute(tags && s.status === "running" ? tags.route : null, s.player?.pos);
   if (!tags) {
     clearTags();
     clearAlerts();
