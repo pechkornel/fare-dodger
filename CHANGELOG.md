@@ -10,6 +10,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Deployment: `GAME_BIND` defaults to `127.0.0.1` in `compose.yaml` and `.env.example`, so
   the game is not published on the LAN by default. The tunnel does not need the host port.
   Set `GAME_BIND=0.0.0.0` to play on your network.
+- Deployment: in compose the tunnel container has a fixed address (`TUNNEL_IP`, default
+  10.213.77.10 on `GAME_SUBNET` 10.213.77.0/24), and `FARE_DODGER_TRUSTED_PROXIES` defaults
+  to that address alone. Before, every private address was trusted, so the host or a LAN
+  machine reaching the published port (from the Docker gateway) could set `CF-Connecting-IP`
+  and dodge the per-address cap.
 - Live game server: the per-address room cap counts an IPv6 address by its /64 network, and
   an IPv4-mapped IPv6 address as its IPv4 address.
 - Live game server: resume and leave attempts are limited to 30 a minute per address (the

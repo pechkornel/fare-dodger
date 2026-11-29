@@ -44,7 +44,7 @@ match is being played, since standing still is part of the game.
 
 When a socket closes the player is "away", not gone: the seat is held and the character
 stands still (keys cleared). ``resume`` with the matching code and token (no per-address
-check, since a phone can change network) swaps in the new socket. After
+room cap check, since a phone can change network) swaps in the new socket. After
 ``FARE_DODGER_RESUME_S`` seconds (60) away a bot takes the seat, as for a ``leave``. A solo
 match is paused while its only player is away, and then waits ``FARE_DODGER_RESUME_SOLO_S``
 seconds (120) instead. The ``leave`` hello (code and token) frees a held seat at once; it
