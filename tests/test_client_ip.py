@@ -103,6 +103,17 @@ def test_a_number_setting_must_be_finite_and_positive(
         Limits.from_env()
 
 
+@pytest.mark.parametrize("name", ["FARE_DODGER_MAX_MATCHES", "FARE_DODGER_MAX_MATCHES_PER_IP"])
+@pytest.mark.parametrize("bad", ["0.5", "2.5"])
+def test_a_room_cap_must_be_a_whole_number(
+    monkeypatch: pytest.MonkeyPatch, name: str, bad: str
+) -> None:
+    # Rounding 0.5 down would give a cap of 0 and refuse every game.
+    monkeypatch.setenv(name, bad)
+    with pytest.raises(ValueError, match=name):
+        Limits.from_env()
+
+
 @pytest.fixture(scope="module")
 def world(timetable: Timetable, fixture_network_config: NetworkConfig) -> World:
     return World(timetable, fixture_network_config.area)

@@ -164,8 +164,8 @@ class Limits:
     def from_env(cls) -> Limits:
         env = os.environ
         return cls(
-            max_matches=int(env_number("FARE_DODGER_MAX_MATCHES", cls.max_matches)),
-            max_per_ip=int(env_number("FARE_DODGER_MAX_MATCHES_PER_IP", cls.max_per_ip)),
+            max_matches=env_count("FARE_DODGER_MAX_MATCHES", cls.max_matches),
+            max_per_ip=env_count("FARE_DODGER_MAX_MATCHES_PER_IP", cls.max_per_ip),
             idle_s=env_number("FARE_DODGER_IDLE_S", cls.idle_s),
             resume_s=env_number("FARE_DODGER_RESUME_S", cls.resume_s),
             resume_solo_s=env_number("FARE_DODGER_RESUME_SOLO_S", cls.resume_solo_s),
@@ -188,6 +188,16 @@ def env_number(name: str, default: float) -> float:
         msg = f"{name} must be a positive number, not {text!r}"
         raise ValueError(msg)
     return value
+
+
+def env_count(name: str, default: int) -> int:
+    """Like :func:`env_number`, for a cap: a whole number of at least 1 (``0.5`` must not
+    round down to a cap of 0)."""
+    value = env_number(name, default)
+    if not value.is_integer():
+        msg = f"{name} must be a whole number, not {os.environ.get(name)!r}"
+        raise ValueError(msg)
+    return int(value)
 
 
 RESUME_REFUSED = "That game has ended or your place was given to a bot."
