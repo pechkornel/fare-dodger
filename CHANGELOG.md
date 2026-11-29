@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
 ### Performance
 - Live game, 3D view: each person is about 12 draw calls instead of about 55. Their parts are
   merged per rigid piece (body, legs, arms, bubble), like the vehicles (5 people, 5 vehicles
@@ -329,6 +331,7 @@ The live game: a real-time, online, 3D version of Fare Dodger, ready to self-hos
 - `configs/default.toml` pins `service_date = "2026-11-17"` so simulations are reproducible;
   a pinned date missing from the feed now gives an error saying how to fix it.
 
-[Unreleased]: https://github.com/pechkornel/fare-dodger/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/pechkornel/fare-dodger/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/pechkornel/fare-dodger/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/pechkornel/fare-dodger/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/pechkornel/fare-dodger/releases/tag/v0.1.0
