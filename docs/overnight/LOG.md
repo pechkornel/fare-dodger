@@ -104,3 +104,14 @@ One entry per feature: result, time, what broke, what fixed it, fix rounds.
   `app.js`; the rebase conflicted three times and was resolved by keeping both changes. A
   plan doc with a python code block failed `ruff format --check` (now a Gotcha).
 - Fix rounds: 3 (server, client A and B in parallel, one small follow-up).
+
+## Close (about 13:45)
+
+- Feature 4 (backlog items) not started, to finish cleanly after the usage stall.
+- Final smoke check of the merged branch: 11 runs (menu, tutorial with Skip, Tags as Dodger and
+  as Bounty Hunter, classic, a zoomed view-bug check), desktop and phone, no page or console
+  errors, no OSM download.
+- Docs: README, CHANGELOG (view bug lines that had merged into `[0.3.0]` moved back out), plan,
+  CLAUDE.md counts, 8 screenshots, `docs/overnight/REPORT-2026-11-29.md`.
+- VERIFY on the branch: ruff clean, format 145 files, mypy 105 files clean, pytest 649 passed,
+  node 165 passed.
