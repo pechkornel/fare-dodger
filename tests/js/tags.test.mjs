@@ -47,7 +47,7 @@ test("an unknown state falls back to the open style", () => {
 });
 
 test("status line for a sample tags block", () => {
-  assert.equal(statusText(sample()), "A ○  B 💧12  C ✓  D ◌ · 1/2");
+  assert.equal(statusText(sample()), "dry 1/2 · A ○  B 💧12  C ✓  D ◌");
 });
 
 test("status line is empty without tags", () => {

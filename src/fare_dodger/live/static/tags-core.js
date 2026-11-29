@@ -22,11 +22,11 @@ export function spotStyle(spot) {
   return { ...base };
 }
 
-// Pure: the one-line status, for example "A ○  B 💧12  C ✓  D ◌ · 1/2".
+// Pure: the one-line status, for example "dry 1/2 · A ○  B 💧12  C ✓  D ◌".
 export function statusText(tags) {
   if (!tags) return "";
   const parts = tags.spots.map((s) => `${s.letter} ${spotStyle(s).icon}`);
-  return `${parts.join("  ")} · ${tags.dried}/${tags.to_win}`;
+  return `dry ${tags.dried}/${tags.to_win} · ${parts.join("  ")}`;
 }
 
 // Pure: the hint for the hold control, or null when holding would do nothing here.
