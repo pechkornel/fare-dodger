@@ -292,6 +292,7 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
 /* --- Tags: plan banner, spot markers, status line and hint ----------------------------- */
 #countdown.plan { inset: 110px auto auto 50%; transform: translateX(-50%); background: none;
   display: flex; flex-direction: column; align-items: center; place-content: unset; }
+#countdown.plan[hidden] { display: none; }
 #countdown.plan .number { font-size: 44px; -webkit-text-stroke: 3px var(--ink);
   text-shadow: 3px 3px 0 var(--ink); }
 #countdown.plan .what { margin-top: 4px; font-size: 14px; padding: 4px 12px; white-space: nowrap; }

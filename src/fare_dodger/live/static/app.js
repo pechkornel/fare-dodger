@@ -1642,6 +1642,8 @@ function renderTimer(s, m) {
 
 function renderCountdown(s, m) {
   const left = s.freeze_s || 0;
+  // The plan class goes first: the early return below must not leave a stale banner style.
+  $("countdown").classList.toggle("plan", s.mode === "tags");
   $("countdown").hidden = left <= 0;
   if (left <= 0) return;
   const n = String(Math.ceil(left));
@@ -1653,7 +1655,6 @@ function renderCountdown(s, m) {
     el.style.animation = "";
   }
   // Tags: a small top banner (the map stays visible to plan on); classic: the full overlay.
-  $("countdown").classList.toggle("plan", s.mode === "tags");
   $("countdown-what").textContent = s.mode === "tags"
     ? planText(m.round, ROLE_LABEL[m.role], world.name)
     : `Round ${m.round} · you are the ${ROLE_LABEL[m.role]} · ${world.name}`;
