@@ -903,7 +903,7 @@ class LiveGame:
             case "tag_done":
                 if ev.key is not None and ev.key.startswith("r"):
                     self.runners[int(ev.key[1:])].tags_done += 1
-                dodger_text = f"{letter} is tagged! Keep it wet for {wet} s."
+                dodger_text = f"{letter} is tagged! Guard it: it dries in {wet} s."
                 hunter_text = (
                     f"The Dodgers tagged {letter} (near {spot.near})! Scrub it within {wet} s."
                 )
