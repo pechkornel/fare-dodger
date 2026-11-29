@@ -100,7 +100,9 @@ teams, CS-style.
   through the reports on the minimap, and an arrow at the screen edge points to the latest one.
 - **Dropped connection:** a phone lock, a network change or a closed tab does not end your
   game. The game shows Reconnecting and takes your place back. Your seat is held for 60
-  seconds (120 seconds in a solo match, which pauses while you are away). After a reload,
+  seconds (120 seconds in a solo match, which pauses while you are away). On a full server,
+  a room whose players have all been away for half that time can be closed to make room
+  for a new game. After a reload,
   the menu offers Rejoin game. The screen stays on during a match, where the browser allows
   it. Opening the game in another tab takes the seat over; the old tab then offers Play
   here and does not reconnect on its own.

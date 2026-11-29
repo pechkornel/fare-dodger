@@ -125,7 +125,9 @@ hidden below the toy-town zoom, so the rule would have to change.
   never changes that count, because a phone can change address. A held seat keeps its room
   counted until the hold ends. A new game gives up a saved seat first (leave hello), so the
   count usually drops at once. At the room cap, the room whose members have all been away the
-  longest is closed before a new game is refused. A room with a connected member is never
+  longest is closed before a new game is refused, but only if they have been away for at
+  least half its seat hold (30 s, or 60 s solo), and only after the new game passed the
+  per-address check. A room with a connected member is never
   closed that way.
 - **The per-IP cap trade-off.** A player whose phone dropped can be refused a new game from
   the same address, but only until the hold ends (60 s, or 120 s solo), and only when no
@@ -133,7 +135,8 @@ hidden below the toy-town zoom, so the rule would have to change.
   The shorter solo hold keeps paused rooms from piling up behind one address.
 - **Trusted proxies.** `CF-Connecting-IP` is believed only from a peer in
   `FARE_DODGER_TRUSTED_PROXIES` (default loopback and private ranges). From any other peer,
-  the socket's own address counts.
+  the socket's own address counts. Unset or empty means the default list, because compose
+  passes an unset variable as empty; `none` trusts nobody.
 - **Duplicated tabs.** A duplicated tab has the same saved token. If it has not been replaced
   yet and it starts a new game, its leave for the saved seat frees the seat the other tab
   holds. The other tab then shows that it could not reconnect. A replaced tab that is

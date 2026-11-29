@@ -330,7 +330,7 @@ Review fixes (after the first review, on the same branch):
   it before Play solo, Create or Join when it has a saved seat, and when the player quits
   while reconnecting.
 - At the room cap, the room whose members have all been away the longest is closed before a
-  new game is refused.
+  new game is refused, if they have been away for at least half its seat hold.
 - A room counts against the address that created or joined it, and a resume never moves that
   count. `CF-Connecting-IP` is believed only from a peer in `FARE_DODGER_TRUSTED_PROXIES`
   (default loopback and private ranges).

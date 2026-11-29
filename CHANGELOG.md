@@ -30,7 +30,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Security
 - Live game server: `CF-Connecting-IP` is believed only from a trusted proxy
   (`FARE_DODGER_TRUSTED_PROXIES`, default loopback and private ranges). Before, any client
-  could send the header and dodge the per-address room cap.
+  could send the header and dodge the per-address room cap. Unset or empty means the
+  default list; `none` trusts nobody.
+- Live game server: number settings (room caps, idle limit, seat holds) must be positive
+  and finite. Empty means the default; anything else fails at startup.
 - Live game server: a room counts against the address that created or joined it. A resume
   from another network does not move the count.
 - Live game server: a socket that a resume has replaced can no longer act for the seat, and
@@ -47,7 +50,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Live game: a lost connection shows "Lost the connection to the server." in the menu. It
   replaces the old "Disconnected from the server. Reload to play again." message.
 - Live game: when the server is full, a new game closes the room whose players have all been
-  away the longest, instead of being refused. A room with a connected player is never closed
+  away the longest, instead of being refused. Only a room away for at least half its seat
+  hold (30 s, or 60 s solo) can be closed this way; otherwise the new game is refused. A room with a connected player is never closed
   this way.
 - Live game: an away host hands the room to a connected player after 10 seconds.
 - Live game: score and help text write "1:0" and "1 to 6" instead of dashes.
