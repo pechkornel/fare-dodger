@@ -82,7 +82,7 @@ start_role = "dodger"
 # "classic" (catch or escape). The menu can still pick either. The Tags numbers below are
 # read only in Tags rounds; classic rounds ignore them. The code default stays "classic".
 mode = "tags"
-# tag_spots = 4               # spots per round
+# tag_spots = 4               # spots per round (1 to 6)
 # tags_to_win = 2             # dried tags that win the round for the Dodgers
 # tag_station_m = 500.0       # a spot is at most this far from a boarding station
 # tag_min_gap_m = 600.0       # wanted distance between spots
@@ -95,6 +95,9 @@ mode = "tags"
 # tag_round_real_s = 150.0    # round length in real seconds
 # tag_plan_real_s = 8.0       # plan phase before the round (replaces freeze_s)
 # tag_start_gap_min = 4       # hunters start at least this many minutes from the Dodgers
+# tag_start_m = 0.0          # 0: Dodgers start at the edge; above 0: this far from spot A, hunters farthest away
+# bot_walk_factor = 1.0       # bot hunters walk at this share of walk_speed_kmh
+# bot_wait_real_s = 0.0       # bot hunters stand still this many real seconds at the start
 # tag_hunter_extra = 0        # hunters = Dodgers + 0
 # tag_ping_every_s = 600      # hunters learn the Dodgers' positions this often (timetable s)
 # tag_guard_m = 40.0          # bot hunters guard a spot from this far away

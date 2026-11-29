@@ -382,6 +382,18 @@ def tag_starts(
         outer = outer[: min(len(outer), max(3, math.ceil(len(outer) * EDGE_SHARE)))]
         clear = [n for n in outer if clear_of_spots(n)]
     dodger_node = rng.choice(sorted(clear or outer))
+    if cfg.tag_start_m > 0 and spots:
+        # Fixed distances from spot A (the tutorial): the Dodgers about ``tag_start_m`` away,
+        # the hunters at the farthest stations.
+        a = spots[0].pos
+
+        def from_a(n: int) -> float:
+            return distance(world.node_xy[n], a)
+
+        dodger_node = min(nodes, key=lambda n: (abs(from_a(n) - cfg.tag_start_m), n))
+        farthest = sorted((n for n in nodes if n != dodger_node), key=lambda n: (-from_a(n), n))
+        farthest = farthest or [dodger_node]
+        return [dodger_node] * n_runners, [farthest[k % len(farthest)] for k in range(n_hunters)]
 
     near = set(
         reachable(world.tt, [dodger_node], cfg.start_seconds, cfg.start_gap_min * 60).reached()

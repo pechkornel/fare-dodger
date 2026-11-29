@@ -292,7 +292,7 @@ class LiveConfig(_Frozen):
     #: settings are read in Tags mode only, so tuning them never moves classic numbers.
     mode: Literal["classic", "tags"] = "classic"
     #: Spots per round, lettered A, B, C...
-    tag_spots: int = Field(default=4, ge=2, le=6)
+    tag_spots: int = Field(default=4, ge=1, le=6)
     #: Dried tags that win the round for the Dodgers.
     tags_to_win: int = Field(default=2, ge=1)
     #: A spot is at most this far (straight line) from a boarding station.
@@ -318,6 +318,14 @@ class LiveConfig(_Frozen):
     tag_plan_real_s: float = Field(default=8.0, ge=0)
     #: Every hunter starts at least this many RAPTOR minutes from the Dodgers.
     tag_start_gap_min: int = Field(default=4, ge=0)
+    #: 0 keeps the edge start. Above 0 the Dodgers start at the boarding station whose
+    #: distance to spot A is closest to this value (metres) and the hunters at the stations
+    #: farthest from spot A (the tutorial uses this).
+    tag_start_m: float = Field(default=0.0, ge=0)
+    #: Bot hunters walk at this share of ``walk_speed_kmh`` (the tutorial uses 0.5).
+    bot_walk_factor: float = Field(default=1.0, gt=0, le=1)
+    #: Bot hunters stand still for this many real seconds after the round starts.
+    bot_wait_real_s: float = Field(default=0.0, ge=0)
     #: Hunters = Dodgers + this (classic keeps ``hunter_extra``).
     tag_hunter_extra: int = Field(default=0, ge=0)
     #: The hunters learn the Dodgers' positions this often (timetable seconds).

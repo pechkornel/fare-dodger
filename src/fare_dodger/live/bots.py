@@ -216,7 +216,9 @@ class BountyHunters:
     def advance(self, t: float, dt: float, dodgers: list[tuple[Point, bool]]) -> None:
         """Move every Bounty Hunter for ``dt`` seconds. ``dodgers`` are the Dodgers still in
         play: position, and whether on foot (only those can be seen and chased)."""
-        step = self.cfg.walk_speed_mps * dt
+        if t < self.cfg.start_seconds + self.cfg.bot_wait_real_s * self.cfg.time_scale:
+            return
+        step = self.cfg.walk_speed_mps * self.cfg.bot_walk_factor * dt
         for index, agent in enumerate(self.agents):
             self._advance_agent(agent, index, t, dt, dodgers, step)
 
