@@ -5,11 +5,13 @@ import pytest
 from fare_dodger.config import LiveConfig, NetworkConfig
 from fare_dodger.live import route_hint
 from fare_dodger.live.route_hint import (
+    ROUTE_BUDGET_PER_S,
     ROUTE_MAX_POINTS,
     ROUTE_MIN_GAP_REAL_S,
     ROUTE_MOVE_M,
     ROUTE_REFRESH_REAL_S,
     HintLeg,
+    RouteBudget,
     RouteHint,
     RouteHints,
     Target,
@@ -283,3 +285,52 @@ def test_drop_forgets_a_player(world: World, counter: Counter) -> None:
 
 def test_distance_helper_is_the_world_one() -> None:
     assert distance((0.0, 0.0), (3.0, 4.0)) == 5.0
+
+
+# --- Budget --------------------------------------------------------------------------------
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_budget_allows_the_rate_then_refills() -> None:
+    clock = Clock()
+    budget = RouteBudget(5, clock)
+    assert sum(budget.take() for _ in range(20)) == 5
+    clock.now += 0.5
+    assert sum(budget.take() for _ in range(20)) == 2
+    clock.now += 10.0
+    assert sum(budget.take() for _ in range(20)) == 5  # never more than the burst
+
+
+def test_many_players_in_one_second_stay_inside_the_budget(world: World, counter: Counter) -> None:
+    clock = Clock()
+    h = RouteHints(world, CFG, RouteBudget(ROUTE_BUDGET_PER_S, clock))
+    players = [f"p{i}" for i in range(3 * ROUTE_BUDGET_PER_S)]
+    first = {k: h.get(k, POS, T0, TARGETS, None, None) for k in players}
+    assert counter.calls == ROUTE_BUDGET_PER_S
+    assert sum(v is not None for v in first.values()) == ROUTE_BUDGET_PER_S
+    # The rest ask again a moment later and are served as the budget refills.
+    clock.now += 1.0
+    again = {k: h.get(k, POS, T0 + 1, TARGETS, None, None) for k in players}
+    assert counter.calls == 2 * ROUTE_BUDGET_PER_S
+    assert sum(v is not None for v in again.values()) == 2 * ROUTE_BUDGET_PER_S
+
+
+def test_refused_player_keeps_the_old_hint(world: World, counter: Counter) -> None:
+    clock = Clock()
+    h = RouteHints(world, CFG, RouteBudget(1, clock))
+    old = h.get("p", POS, T0, TARGETS, None, None)
+    assert old is not None
+    late = T0 + ROUTE_REFRESH_REAL_S * SCALE
+    assert h.get("p", POS, late, TARGETS, None, None) is old  # stale, but no budget
+    assert counter.calls == 1
+    clock.now += 1.0
+    fresh = h.get("p", POS, late, TARGETS, None, None)
+    assert fresh is not old
+    assert counter.calls == 2

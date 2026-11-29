@@ -131,6 +131,12 @@ cards per side on two tabs (`how-core.js`), made of emoji and CSS, with no image
 ## Consequences
 - The router now runs inside the live game loop, but behind a per player cache: a few
   milliseconds every 6 real seconds per human, so cost grows with humans, not with snapshots.
+- RAPTOR runs synchronously in the snapshot, so a shared token bucket (`ROUTE_BUDGET_PER_S`
+  = 20 runs per real second for the whole server, all rooms) bounds the cost: `suggest`
+  measured a median 1.3 ms and a maximum 6.8 ms on Inner Pest, so at most about 136 ms of
+  routing per second in the worst case, typically 26 ms. A player over budget keeps the
+  cached hint (or none, on the first ask) and asks again on the next snapshot. A ride off
+  the hint recomputes once, then again on alighting.
 - The snapshot grows by about 2 KB per Tags player. Everything in it comes from that
   player's own view.
 - The action priority lives in one pure, tested function, so a new action is one rule at a

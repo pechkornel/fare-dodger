@@ -11,6 +11,8 @@ when the targets change.
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -28,6 +30,8 @@ ROUTE_REFRESH_REAL_S = 6.0
 ROUTE_MIN_GAP_REAL_S = 1.0
 #: On foot, this far from where the hint was computed: recompute (metres).
 ROUTE_MOVE_M = 60.0
+#: Server wide cap on RAPTOR runs for hints per real second, across all rooms.
+ROUTE_BUDGET_PER_S = 20
 #: RAPTOR search window (timetable seconds).
 ROUTE_HORIZON_S = 1800
 #: All leg paths together, after thinning.
@@ -195,6 +199,39 @@ def _finish(origin: Point, t: float, arrive: float, spot: str, legs: list[HintLe
     return RouteHint(spot, origin, t, arrive, thinned)
 
 
+class RouteBudget:
+    """Token bucket: at most ``rate`` hint computations per real second, burst of ``rate``.
+
+    One instance is shared by every :class:`RouteHints`, so RAPTOR cannot hog the game loop
+    however many players ask. A player refused keeps the cached hint and asks again later.
+    """
+
+    def __init__(
+        self, rate: int = ROUTE_BUDGET_PER_S, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self.rate = rate
+        self.clock = clock
+        self._tokens = float(rate)
+        self._last = clock()
+
+    def take(self) -> bool:
+        now = self.clock()
+        self._tokens = min(float(self.rate), self._tokens + (now - self._last) * self.rate)
+        self._last = now
+        if self._tokens < 1.0:
+            return False
+        self._tokens -= 1.0
+        return True
+
+    def refill(self) -> None:
+        self._tokens = float(self.rate)
+        self._last = self.clock()
+
+
+#: The shared budget of the running server.
+ROUTE_BUDGET = RouteBudget()
+
+
 @dataclass(slots=True)
 class _Entry:
     hint: RouteHint | None
@@ -209,9 +246,10 @@ class _Entry:
 class RouteHints:
     """Per-player cache, so the 20 Hz snapshot never runs RAPTOR by itself."""
 
-    def __init__(self, world: World, cfg: LiveConfig) -> None:
+    def __init__(self, world: World, cfg: LiveConfig, budget: RouteBudget | None = None) -> None:
         self.world = world
         self.cfg = cfg
+        self.budget = ROUTE_BUDGET if budget is None else budget
         self._entries: dict[str, _Entry] = {}
 
     def drop(self, key: str) -> None:
@@ -232,6 +270,8 @@ class RouteHints:
         """
         entry = self._entries.get(key)
         if entry is None or self._stale(entry, pos, t, targets, riding, waiting):
+            if not self.budget.take():
+                return None if entry is None else entry.hint  # over budget: ask again later
             hint = suggest(self.world, self.cfg, pos, t, targets)
             off = (
                 riding
