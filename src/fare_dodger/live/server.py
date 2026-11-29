@@ -39,8 +39,8 @@ rooms at once (20), at most ``FARE_DODGER_MAX_MATCHES_PER_IP`` rooms per client 
 an IPv6 address counts by its /64; behind Cloudflare the ``CF-Connecting-IP`` header,
 believed only from a peer inside ``FARE_DODGER_TRUSTED_PROXIES``: loopback and private
 ranges by default), and a room closes when its last player leaves or after
-``FARE_DODGER_IDLE_S`` seconds (120) without input from anyone; five times that while a match is being played, since standing still is
-part of the game.
+``FARE_DODGER_IDLE_S`` seconds (120) without input from anyone; five times that while a
+match is being played, since standing still is part of the game.
 
 When a socket closes the player is "away", not gone: the seat is held and the character
 stands still (keys cleared). ``resume`` with the matching code and token (no per-address
