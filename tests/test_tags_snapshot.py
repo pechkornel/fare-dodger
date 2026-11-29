@@ -15,8 +15,8 @@ FAR = (40000.0, 40000.0)
 CLASSIC_KEYS = {
     "clock", "coffee", "delivery", "dodger", "dodgers", "events", "held_s", "hunters",
     "jail", "jailed", "marks", "message", "nearest_hunter_m", "next_ping_s", "package_here",
-    "packages", "ping", "ping_every_s", "pings", "player", "remaining_s", "ride", "role", "runners", "seen",
-    "stats", "status", "stop", "t", "vehicles", "waiting", "wallet", "won",
+    "packages", "ping", "ping_every_s", "pings", "player", "remaining_s", "ride", "role",
+    "runners", "seen", "stats", "status", "stop", "t", "vehicles", "waiting", "wallet", "won",
 }  # fmt: skip
 SPOT_KEYS = {
     "letter", "name", "kind", "near", "pos", "state", "progress", "by", "wet_left_s",

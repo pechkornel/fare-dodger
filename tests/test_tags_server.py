@@ -210,16 +210,18 @@ def test_a_hold_set_in_the_plan_phase_is_cleared_when_the_round_starts(world: Wo
         assert who.hold is True  # allowed while planning
         clock.advance(9.0)  # the 8 s plan is over
         settle(client)
-        assert who.hold is False and who.hold_anchor is None
+        assert (who.hold, who.hold_anchor) == (False, None)
 
 
-def test_coffee_is_accepted_in_the_plan_phase(world: World) -> None:
+def test_coffee_is_accepted_in_the_plan_phase(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with app(world) as client, client.websocket_connect("/ws") as ws:
         welcome = solo(ws, "tags")
         until(ws, "snapshot")
         game = server_rooms(client)[welcome["code"]].match.game
         calls: list[str | None] = []
-        game.buy_coffee = lambda pid=None: calls.append(pid)  # type: ignore[method-assign]
+        monkeypatch.setattr(game, "buy_coffee", lambda pid=None: calls.append(pid))
         ws.send_json({"type": "coffee"})
         settle(client)
         assert len(calls) == 1
