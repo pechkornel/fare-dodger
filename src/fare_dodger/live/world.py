@@ -303,6 +303,17 @@ class World:
         hops = self._paths[pattern]
         return [hops[0][0][0], *(q for path, _ in hops for q in path[1:])] if hops else []
 
+    def ride_path(self, pattern: int, board_pos: int, alight_pos: int) -> list[Point]:
+        """The vehicle's path from stop ``board_pos`` to stop ``alight_pos`` of ``pattern``,
+        joined hop by hop like :meth:`pattern_path`."""
+        hops = self._paths[pattern]
+        if alight_pos <= board_pos:
+            return [self._stop_points[pattern][board_pos]]
+        return [
+            hops[board_pos][0][0],
+            *(q for i in range(board_pos, alight_pos) for q in hops[i][0][1:]),
+        ]
+
     def nearest_node(self, p: Point, max_dist: float = math.inf) -> int | None:
         best, best_d = None, max_dist
         for i, q in enumerate(self.node_xy):
