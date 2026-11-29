@@ -185,3 +185,11 @@ test("arrowTarget: null without tags, nothing open, or all dry", () => {
   for (const s of t.spots) s.state = "dry";
   assert.equal(arrowTarget(t, "dodger"), null);
 });
+
+test("open spots get a strong colour that no other state shares", () => {
+  const open = spotStyle({ state: "open" });
+  for (const state of STATES.filter((x) => x !== "open")) {
+    assert.notEqual(spotStyle({ state, wet_left_s: 3 }).fill, open.fill, state);
+  }
+  assert.notEqual(open.fill, "#ffffff");
+});

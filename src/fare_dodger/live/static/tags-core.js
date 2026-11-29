@@ -4,7 +4,7 @@
 export const STATES = ["open", "scrubbed", "tagging", "wet", "scrubbing", "dry"];
 
 const STYLES = {
-  open: { fill: "#ffffff", ring: "#9aa3ad", icon: "○", pulse: false },
+  open: { fill: "#ff2d95", ring: "#a10057", icon: "○", pulse: false },
   scrubbed: { fill: "#d5d9de", ring: "#aab1b9", icon: "◌", pulse: false },
   tagging: { fill: "#ffd84a", ring: "#e0a800", icon: "◐", pulse: true },
   wet: { fill: "#4aa8ff", ring: "#1f78d1", icon: "💧", pulse: false },

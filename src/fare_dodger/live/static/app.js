@@ -1034,18 +1034,20 @@ function renderTags(s, round) {
     if (!m) {
       const el = document.createElement("div");
       el.className = "tag-spot";
-      m = new maplibregl.Marker({ element: el }).setLngLat(lngLat(spot.pos)).addTo(map);
+      m = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat(lngLat(spot.pos)).addTo(map);
       tagMarkers.set(spot.letter, m);
     }
     const el = m.getElement();
     const key = `${spot.state}|${st.icon}`;
     if (el.dataset.key !== key) {
       el.dataset.key = key;
-      el.style.background = st.fill;
-      el.style.borderColor = st.ring;
-      el.style.color = spot.state === "dry" ? "#fff" : INK;
+      el.style.setProperty("--fill", st.fill);
+      el.style.setProperty("--ring", st.ring);
+      el.style.color = spot.state === "dry" || spot.state === "open" ? "#fff" : INK;
       el.classList.toggle("pulse", st.pulse);
-      el.innerHTML = `<b>${esc(spot.letter)}</b><i>${esc(st.icon)}</i>`;
+      // An open spot is just its letter; the other states add a readable icon.
+      el.innerHTML = `<b>${esc(spot.letter)}</b>` +
+        (spot.state === "open" ? "" : `<i>${esc(st.icon)}</i>`);
     }
     el.title = `${spot.letter}: ${spot.name} (near ${spot.near})`;
     showIfOnScreen(m, spot.pos);
