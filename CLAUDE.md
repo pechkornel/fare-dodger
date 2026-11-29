@@ -11,7 +11,7 @@ uv run fare-dodger build             # build and cache the playable network
 uv run fare-dodger play --open       # live game at http://127.0.0.1:8000/ (configs/live.toml)
 uv run fare-dodger play --no-osm     # skip the ~40 MB OpenStreetMap download
 uv run fare-dodger sim --matrix --games 200 --workers 4 --out results/matrix
-uv run fare-dodger balance           # rule variants from configs/balance.toml, writes results/balance/
+uv run fare-dodger balance           # rule variants of the config's mode (Tags: configs/balance-tags.toml); --mode classic uses configs/balance.toml; writes results/balance/
 uv run fare-dodger info | reach | bench | districts | lengths | version   # other CLI subcommands
 
 uv run pytest                        # offline, uses tests/fixtures/mini_gtfs
@@ -20,7 +20,7 @@ uv run ruff check && uv run ruff format --check && uv run mypy   # CI lint, form
 uv run pre-commit install            # hooks: ruff, mypy, whitespace/yaml/toml checks, 1 MB file cap
 ```
 
-Verified on Windows: `uv run pytest -q` gives 248 passed, 1 skipped in about 16 s.
+Verified on macOS (2026-11-29): `uv run pytest -q` gives 649 passed in about 17 s, and `node --test "tests/js/*.test.mjs"` gives 165 passed.
 
 ## Architecture
 
@@ -37,7 +37,7 @@ gtfs/ (download, load with polars) -> network/ (build, merge, patterns, transfer
 - `routing/`: RAPTOR (`raptor.py`, `reachable()`), journeys.
 - `game/`, `bots/`, `sim/`: phase 1 rules engine, bots (`belief.py`, `greedy_dodger.py`, `random_bot.py`), seeded multiprocess simulation.
 - `live/`: phase 2. `server.py` (HTTP + `/ws` WebSocket rooms, `/healthz`), `match.py` and `game.py` (match and round logic), `districts.py` (pool of 21 districts, loaded lazily), `streets.py`, `buildings.py`, `cafes.py`, `water.py`, `landmarks.py` (OpenStreetMap layers), `bots.py`, `dodger_bot.py`, `balance.py`, `admin.py`, `static/` (plain JS front end, no build step; `touch.js` is the touch controls and phone layout, loaded only on coarse pointers, and `manifest.webmanifest` with `icons/` is for Add to Home Screen).
-- `config.py` (pydantic models) and `workspace.py` load TOML from `configs/`: `default.toml` (documents every setting), `live.toml`, `balance.toml`, `station_overrides.toml` (manual station merges).
+- `config.py` (pydantic models) and `workspace.py` load TOML from `configs/`: `default.toml` (documents every setting), `live.toml` (`mode = "tags"` is the server default), `balance.toml` (Classic variants), `balance-tags.toml` (Tags variants), `station_overrides.toml` (manual station merges).
 - Design decisions are ADRs in `docs/decisions/`; plan and progress in `docs/plan.md`.
 
 ## Gotchas
