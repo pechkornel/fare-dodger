@@ -367,6 +367,7 @@ function createMap(w) {
     if (keys.up || keys.down || keys.left || keys.right) sendKeys();
   });
   map.on("dragend", () => { dragging = false; });
+  map.on("move", respotArrows);
   // The camera loop's jumpTo stops any gesture in progress (even before MapLibre starts
   // it), so the loop pauses while a mouse button or a finger is down on the map.
   map.on("rotatestart", () => { rotating = true; });
@@ -1129,6 +1130,7 @@ function clearTags() {
   for (const m of tagMarkers.values()) m.remove();
   tagMarkers.clear();
   clearRoute();
+  arrowSnap = null;
   for (const el of spotArrows) el.hidden = true;
 }
 
@@ -1190,8 +1192,23 @@ function spotArrowEl(i) {
   return spotArrows[i];
 }
 
+let arrowSnap = null;     // the snapshot the spot arrows were last drawn for
+let arrowFrame = 0;       // pending requestAnimationFrame of a move-driven redraw
+
+// The camera moved (follow, drag, zoom, fly-over): redraw the spot arrows, at most once a
+// frame, so a spot that came on screen loses its arrow without waiting for a snapshot.
+function respotArrows() {
+  if (arrowFrame || !arrowSnap) return;
+  arrowFrame = requestAnimationFrame(() => {
+    arrowFrame = 0;
+    if (arrowSnap && map) renderSpotArrows(arrowSnap);
+  });
+}
+
 function renderSpotArrows(s) {
-  const running = s.mode === "tags" && s.status === "running" && s.tags;
+  arrowSnap = s;
+  // The fly-over shows the spots itself: no arrows while it runs.
+  const running = s.mode === "tags" && s.status === "running" && s.tags && !cinematic;
   const here = s.tags?.here?.spot;
   const touchOn = document.body.classList.contains("touch");
   const targets = running
@@ -2448,6 +2465,24 @@ function showIfOnScreen(marker, pos) {
   marker.getElement().style.visibility = inView(pos) ? "" : "hidden";
 }
 
+const ARROW_HW = 44;   // half the size of an arrow with its label
+const ARROW_HH = 36;
+
+// The HUD parts that float over the map: arrows keep clear of them (container pixels).
+function noGoRects(box) {
+  const out = [];
+  const els = [$("topbar"), $("tracker"), $("minimap"), document.querySelector(".mini-icon"),
+    document.querySelector(".maplibregl-ctrl-attrib"), ...$("feed").children];
+  for (const el of els) {
+    if (!el || el.hidden) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    out.push({ left: r.left - box.left, right: r.right - box.left, top: r.top - box.top,
+      bottom: r.bottom - box.top });
+  }
+  return out;
+}
+
 // An arrow at the screen edge pointing at ``target`` (lat, lon) when it is off screen.
 // `text` replaces the plain distance label (Tags: the spot letter and distance).
 function edgeArrow(el, pointer, label, target, s, text = "") {
@@ -2471,6 +2506,10 @@ function edgeArrow(el, pointer, label, target, s, text = "") {
   if (!pad && tagRows && !$("tracker").hidden) {
     top = Math.max(top, $("tracker").getBoundingClientRect().bottom - box.top + 48);
   }
+  // Desktop: whatever the top bar's height, the arrow's box stays under it.
+  if (!pad && tagRows && !$("topbar").hidden) {
+    top = Math.max(top, $("topbar").getBoundingClientRect().bottom - box.top + ARROW_HH + 4);
+  }
   // Desktop Tags: the arrow's label hangs below its anchor, clear of the help panel.
   let bottom = box.height - (pad ? pad.bottom + 34 : tagRows ? 160 : 120);
   if (tagRows && matchMedia("(orientation: portrait)").matches) {
@@ -2480,10 +2519,15 @@ function edgeArrow(el, pointer, label, target, s, text = "") {
   }
   // On screen? Zoomed in and tilted, a far point can lie beyond the horizon, where
   // project() returns nonsense; projecting back and comparing catches that.
+  // On screen means anywhere in the map, not only inside the arrow frame (a spot under the
+  // top bar or near the edge is on screen).
   const p = map.project(lngLat(target));
   const back = map.unproject(p);
-  const onScreen = p.x > left && p.x < right && p.y > top && p.y < bottom &&
-    metresBetween([back.lat, back.lng], target) < 25;
+  const tagsUi = document.body.classList.contains("tags");   // Classic keeps its old frame
+  const real = metresBetween([back.lat, back.lng], target) < 25;
+  const onScreen = tagsUi
+    ? inFrame(p, box.width, box.height, 6) && real
+    : p.x > left && p.x < right && p.y > top && p.y < bottom && real;
   if (onScreen) { el.hidden = true; return; }
   // The direction from you to the target, turned with the map (not from the projection).
   const from = s.player.pos;
@@ -2500,9 +2544,14 @@ function edgeArrow(el, pointer, label, target, s, text = "") {
   const tx = sx > 0 ? (right - cx) / sx : sx < 0 ? (left - cx) / sx : Infinity;
   const ty = sy > 0 ? (bottom - cy) / sy : sy < 0 ? (top - cy) / sy : Infinity;
   const t = Math.min(tx, ty);
-  el.style.left = `${cx + sx * t}px`;
-  el.style.top = `${cy + sy * t}px`;
-  el.dataset.edge = ty <= tx ? "h" : "v";   // which screen edge it sits on
+  const edge = ty <= tx ? "h" : "v";   // which screen edge it sits on
+  // Slide along the edge off the HUD parts that float over the map.
+  const at = tagsUi ? avoidRects({ x: cx + sx * t, y: cy + sy * t }, edge, noGoRects(box),
+    ARROW_HW, ARROW_HH, edge === "h" ? [left, right] : [top, bottom])
+    : { x: cx + sx * t, y: cy + sy * t };
+  el.style.left = `${at.x}px`;
+  el.style.top = `${at.y}px`;
+  el.dataset.edge = edge;
   pointer.style.transform = `rotate(${Math.atan2(sy, sx)}rad)`;
   label.textContent = text || fmtDist(metresBetween(from, target));
   el.hidden = false;
