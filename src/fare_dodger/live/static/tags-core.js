@@ -1,0 +1,50 @@
+// Pure Tags helpers with no browser imports, so Node can test them (tests/js/). app.js and
+// touch.js use them. `tags` is the snapshot block described in docs/plans/02-tags.md, 3.6.
+
+export const STATES = ["open", "scrubbed", "tagging", "wet", "scrubbing", "dry"];
+
+const STYLES = {
+  open: { fill: "#ffffff", ring: "#9aa3ad", icon: "○", pulse: false },
+  scrubbed: { fill: "#d5d9de", ring: "#aab1b9", icon: "◌", pulse: false },
+  tagging: { fill: "#ffd84a", ring: "#e0a800", icon: "◐", pulse: true },
+  wet: { fill: "#4aa8ff", ring: "#1f78d1", icon: "💧", pulse: false },
+  scrubbing: { fill: "#8ccbff", ring: "#1f78d1", icon: "🧽", pulse: true },
+  dry: { fill: "#2b2f3a", ring: "#11141b", icon: "✓", pulse: false },
+};
+
+// Pure: how a spot looks. Wet and scrubbing spots add the seconds left to the icon.
+export function spotStyle(spot) {
+  const base = STYLES[spot.state] ?? STYLES.open;
+  if (spot.state === "wet" || spot.state === "scrubbing") {
+    const left = Math.max(0, Math.ceil(spot.wet_left_s ?? 0));
+    return { ...base, icon: `${base.icon}${left}` };
+  }
+  return { ...base };
+}
+
+// Pure: the one-line status, for example "A ○  B 💧12  C ✓  D ◌ · 1/2".
+export function statusText(tags) {
+  if (!tags) return "";
+  const parts = tags.spots.map((s) => `${s.letter} ${spotStyle(s).icon}`);
+  return `${parts.join("  ")} · ${tags.dried}/${tags.to_win}`;
+}
+
+// Pure: the hint for the hold control, or null when holding would do nothing here.
+// `here.action` already follows from the role, so `role` is only kept for the call sites.
+export function holdHint(tags, role, touch) {
+  const here = tags?.here;
+  if (!here) return null;
+  const tag = here.action === "tag";
+  if (here.progress != null && here.progress > 0) {
+    const pct = Math.round(here.progress * 100);
+    return `${tag ? "Tagging" : "Scrubbing"} ${here.spot}… ${pct}%`;
+  }
+  return `${touch ? "Hold the button" : "Hold Q"} to ${tag ? "tag" : "scrub"} ${here.spot}`;
+}
+
+// Pure: must a held key or button be released? True while holding when the spot went away
+// or changed since the last snapshot.
+export function holdChanged(prevHere, here, holding) {
+  if (!holding || !prevHere) return false;
+  return !here || here.spot !== prevHere.spot;
+}
