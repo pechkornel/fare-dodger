@@ -88,3 +88,47 @@ export function planText(round, role, district, tags = null) {
       : "Guard the spots and scrub wet tags";
   return `${head} · ${goal}`;
 }
+
+// Pure: push dots apart so none is closer than `minDist` to another (the minimap letters).
+// `points` is [{x, y}]; returns new points in the same order. A few relaxation passes keep each
+// dot near its true place; dots on the exact same spot fan out along a fixed angle.
+export function spreadPoints(points, minDist, passes = 12) {
+  const out = points.map((p) => ({ x: p.x, y: p.y }));
+  for (let pass = 0; pass < passes; pass++) {
+    let moved = false;
+    for (let i = 0; i < out.length; i++) {
+      for (let j = i + 1; j < out.length; j++) {
+        let dx = out[j].x - out[i].x;
+        let dy = out[j].y - out[i].y;
+        let d = Math.hypot(dx, dy);
+        if (d >= minDist) continue;
+        if (d < 1e-6) {
+          const a = (j - i) * 2.4;   // fixed angle: stable for a pair
+          dx = Math.cos(a); dy = Math.sin(a); d = 1;
+        }
+        const push = (minDist - d) / 2 + 0.01;
+        const ux = dx / d;
+        const uy = dy / d;
+        out[i].x -= ux * push; out[i].y -= uy * push;
+        out[j].x += ux * push; out[j].y += uy * push;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  return out;
+}
+
+// Pure: the spot an edge arrow points at. Dodgers want the nearest spot they can still tag
+// (open or scrubbed), hunters the nearest wet one. Null when there is none. Uses the
+// snapshot's distance_m; a spot without it counts as far away.
+export function arrowTarget(tags, role) {
+  if (!tags) return null;
+  const wanted = role === "hunter" ? ["wet"] : ["open", "scrubbed"];
+  let best = null;
+  for (const s of tags.spots ?? []) {
+    if (!wanted.includes(s.state)) continue;
+    if (!best || (s.distance_m ?? Infinity) < (best.distance_m ?? Infinity)) best = s;
+  }
+  return best;
+}

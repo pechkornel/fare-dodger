@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { STATES, bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText,
-  roundStarted, spotStyle, statusText } from
+import { STATES, arrowTarget, bankText, holdChanged, holdHint, normalizeMode, pingEvery,
+  planText, roundStarted, spotStyle, spreadPoints, statusText } from
   "../../src/fare_dodger/live/static/tags-core.js";
 
 function spot(letter, state, extra = {}) {
@@ -135,4 +135,53 @@ test("roundStarted: a new round number resets the hold state", () => {
   assert.equal(roundStarted(1, 1), false);
   assert.equal(roundStarted(1, 2), true);
   assert.equal(roundStarted(2, undefined), false);
+});
+
+test("spreadPoints: far dots stay put, close ones are pushed apart", () => {
+  const far = [{ x: 0, y: 0 }, { x: 50, y: 0 }];
+  assert.deepEqual(spreadPoints(far, 20), far);
+  const near = spreadPoints([{ x: 10, y: 10 }, { x: 12, y: 10 }, { x: 11, y: 11 }], 20);
+  for (let i = 0; i < near.length; i++) {
+    for (let j = i + 1; j < near.length; j++) {
+      const d = Math.hypot(near[i].x - near[j].x, near[i].y - near[j].y);
+      assert.ok(d >= 19.5, `pair ${i},${j} distance ${d}`);
+    }
+  }
+});
+
+test("spreadPoints: identical points fan out, input is not changed", () => {
+  const same = [{ x: 5, y: 5 }, { x: 5, y: 5 }, { x: 5, y: 5 }, { x: 5, y: 5 }];
+  const out = spreadPoints(same, 16);
+  assert.deepEqual(same[0], { x: 5, y: 5 });
+  for (let i = 0; i < out.length; i++) {
+    for (let j = i + 1; j < out.length; j++) {
+      assert.ok(Math.hypot(out[i].x - out[j].x, out[i].y - out[j].y) >= 15.5);
+    }
+  }
+  assert.deepEqual(spreadPoints([], 10), []);
+});
+
+test("arrowTarget: Dodgers go for the nearest open or scrubbed spot", () => {
+  const t = sample();
+  t.spots[0].distance_m = 900;                    // A open
+  t.spots[3].distance_m = 400;                    // D scrubbed
+  t.spots[1].distance_m = 50;                     // B wet, not wanted
+  assert.equal(arrowTarget(t, "dodger").letter, "D");
+  t.spots[3].state = "dry";
+  assert.equal(arrowTarget(t, "dodger").letter, "A");
+});
+
+test("arrowTarget: hunters go for the nearest wet spot", () => {
+  const t = sample();
+  t.spots[1].distance_m = 700;
+  assert.equal(arrowTarget(t, "hunter").letter, "B");
+  t.spots[1].state = "dry";
+  assert.equal(arrowTarget(t, "hunter"), null);
+});
+
+test("arrowTarget: null without tags, nothing open, or all dry", () => {
+  assert.equal(arrowTarget(null, "dodger"), null);
+  const t = sample();
+  for (const s of t.spots) s.state = "dry";
+  assert.equal(arrowTarget(t, "dodger"), null);
 });

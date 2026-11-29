@@ -3,8 +3,8 @@
 import { toonStyle } from "./toon-style.js";
 import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
-import { bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText, roundStarted,
-  spotStyle, statusText } from "./tags-core.js";
+import { arrowTarget, bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText,
+  roundStarted, spotStyle, spreadPoints, statusText } from "./tags-core.js";
 
 const KEYMAP = {
   KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
@@ -1837,10 +1837,14 @@ function drawMinimap(s) {
 // Tags spots as lettered dots (both roles), in the colour of their state.
 function miniTags(c, s) {
   if (s.mode !== "tags" || !s.tags) return;
-  for (const spot of s.tags.spots) {
+  const r = 8 * mini.dpr;
+  // Spots can lie close together on the small map: push the dots apart so every letter reads.
+  const placed = spreadPoints(
+    s.tags.spots.map((spot) => { const [x, y] = mini.project(spot.pos); return { x, y }; }),
+    2 * r + 2 * mini.dpr);
+  s.tags.spots.forEach((spot, i) => {
     const st = spotStyle(spot);
-    const [x, y] = mini.project(spot.pos);
-    const r = 8 * mini.dpr;
+    const { x, y } = placed[i];
     c.beginPath();
     c.arc(x, y, r, 0, 2 * Math.PI);
     c.fillStyle = st.fill;
@@ -1853,7 +1857,7 @@ function miniTags(c, s) {
     c.textBaseline = "middle";
     c.fillStyle = spot.state === "dry" ? "#fff" : INK;
     c.fillText(spot.letter, x, y + 0.5 * mini.dpr);
-  }
+  });
 }
 
 // --- arrow at the screen edge towards the latest report (Bounty Hunters) -------------------
