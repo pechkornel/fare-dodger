@@ -28,8 +28,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
   minimap with trails and tag events (sent once after the round, under 20 KB).
 
 ### Changed
-- Live game: Tags is the default mode (`mode = "tags"` in `configs/live.toml` and in the
-  menu). Classic stays selectable, and the code default is still classic.
+- Live game: Tags is the default mode, in the menu and on the server (`mode = "tags"` in
+  `configs/live.toml`). Classic stays selectable in the Mode row of the menu.
+- Live game, desktop: the toast stack under the minimap shows at most 3 toasts for 5 seconds
+  (was 5 for 6 seconds), so it covers less of the map.
+
+### Fixed
+- Live game, 3D view: trees stay off rivers, roads, rail tracks and house footprints. The
+  check that keeps them out now runs only when a park still has spots to plant.
+- Live game, 3D view: street, station and place names are drawn above the houses and
+  vehicles, so they stay readable at zoom 15.5 and 17.
+- Live game: the underground metro is a thin dashed line where it runs under the ground, on
+  the map and the minimap, instead of a solid line over the Danube.
+- Live game: a vehicle with no route shape, whose straight hop would cross water, now takes a
+  bridge route along the streets. Only street vehicles are rerouted; HÉV and ferry hops stay
+  straight. A hop that would be a long detour stays straight.
 
 ### Security
 - Deployment: `GAME_BIND` defaults to `127.0.0.1` in `compose.yaml` and `.env.example`, so
