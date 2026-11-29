@@ -4,8 +4,19 @@ import { toonStyle } from "./toon-style.js";
 import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
 import { feedRules, trimFeed } from "./feed.js";
-import { arrowTarget, bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText,
-  roundStarted, spotStyle, spreadPoints, statusText } from "./tags-core.js";
+import { bankText, holdChanged, holdHint, normalizeMode, pingEvery,
+  roundStarted, spotStyle, spreadPoints } from "./tags-core.js";
+import {
+  coachStep, flyPlan, markTutorialDone, planKicker, roundLabel, startBanner, tutorialDone,
+} from "./intro-core.js";
+import { bestAction } from "./action-core.js";
+import { ALERT_MS, alertFor, nextAlert, pickAlert } from "./alerts-core.js";
+import { trackerModel } from "./tracker-core.js";
+import { HOW_CARDS, defaultHowTab } from "./how-core.js";
+import { DODGER_COLOR, HUNTER_COLOR, fitProjection, recapLayers, recapLine, recapPoints } from
+  "./recap-core.js";
+import { arrowTargets, routeGeoJSON, routeLine } from "./route-core.js";
+import { alertTop, avoidRects, inFrame, shouldToast } from "./layout-core.js";
 
 const KEYMAP = {
   KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
@@ -35,6 +46,54 @@ const mmss = (s) => {
 };
 const pill = (mode, route) =>
   `<span class="pill ${mode}">${MODE_ICONS[mode] || ""}${esc(route)}</span>`;
+// How to play: the tabs and the three cards of the chosen side, from how-core.js.
+function renderHow(side) {
+  const tabs = $("how-tabs");
+  tabs.innerHTML = "";
+  for (const [key, def] of Object.entries(HOW_CARDS)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.role = "tab";
+    b.textContent = def.tab;
+    b.className = key === side ? "chosen" : "";
+    b.setAttribute("aria-selected", String(key === side));
+    b.addEventListener("click", () => renderHow(key));
+    tabs.append(b);
+  }
+  const box = $("how-cards");
+  box.innerHTML = "";
+  HOW_CARDS[side].cards.forEach((card, i) => {
+    const el = document.createElement("div");
+    el.className = "how-card";
+    const art = document.createElement("div");
+    art.className = `how-art ${card.art.kind}`;
+    const glyph = document.createElement("span");
+    glyph.textContent = card.art.glyph;
+    art.append(glyph);
+    const h = document.createElement("h3");
+    h.textContent = `${i + 1}. ${card.title}`;
+    const p = document.createElement("p");
+    p.textContent = card.text;
+    el.append(art, h, p);
+    box.append(el);
+  });
+  box.scrollLeft = 0;
+  const dots = $("how-dots");
+  dots.innerHTML = "";
+  HOW_CARDS[side].cards.forEach(() => dots.append(document.createElement("i")));
+  markHowDot();
+}
+// The carousel dot of the card nearest the left edge (phones only; CSS hides the dots elsewhere).
+function markHowDot() {
+  const box = $("how-cards");
+  const cards = box.children;
+  const w = cards.length > 1 ? cards[1].offsetLeft - cards[0].offsetLeft : 0;
+  const at = w > 0 ? Math.min(cards.length - 1, Math.max(0, Math.round(box.scrollLeft / w))) : 0;
+  [...$("how-dots").children].forEach((d, i) => d.classList.toggle("on", i === at));
+}
+$("how-cards").addEventListener("scroll", markHowDot, { passive: true });
+renderHow(defaultHowTab(null));
+
 const ROLE_LABEL = { dodger: "🏃 Dodger", hunter: "🤠 Bounty Hunter" };
 const lngLat = ([lat, lon]) => [lon, lat];
 
@@ -55,6 +114,9 @@ const keys = { up: false, down: false, left: false, right: false, sprint: false 
 const last = { money: null, tickets: null };
 // Camera: zoom eases towards cam.zoom, the tilt follows the zoom, and the centre follows you.
 const cam = { zoom: START_ZOOM, target: null };
+let tutorialRoom = false; // the room is a guided first round
+let cinematic = null;    // the plan-phase fly-over in progress ({ timer }), or null
+let flownRound = null;   // round whose fly-over has been played (or skipped)
 
 // Detail level: ?detail=low|high, else the menu's choice (remembered), else low on phones
 // and high elsewhere. The map and its 3D layer take it at creation, so the menu reloads.
@@ -98,7 +160,11 @@ async function applyPointer() {
   document.body.classList.toggle("touch", coarse.matches);
   $("follow").textContent = label("Follow me (F)", "Follow me");
   if (coarse.matches) {
-    touchLoading ??= import("./touch.js").then((m) => { touch = m.initTouch(touchContext); });
+    touchLoading ??= import("./touch.js").then((m) => {
+      touch = m.initTouch(touchContext);
+      touch.padBottom($("action-btn"));
+      touch.onRelease(() => { actionPointer = null; setHold(false); });
+    });
     await touchLoading;
     if (coarse.matches) touch.enable();
   } else if (touch) {
@@ -163,7 +229,9 @@ async function openGame(hello) {
     const old = loadSession();
     if (old) await leaveSeat(old);
     clearSession();
+    lastRecap = null;
     shownRound = null;
+    flownRound = null;
     match = null;
     connect(hello);
   } finally {
@@ -219,8 +287,43 @@ function quitToMenu() {
   goToMenu();
 }
 
+// --- Tags: plan-phase fly-over (3.6) --------------------------------------------------------
+
+// Ends the fly-over at once: the camera goes back to following the player.
+function endFlyOver() {
+  if (!cinematic) return;
+  clearTimeout(cinematic.timer);
+  cinematic = null;
+  if (map) map.stop();
+}
+
+function flyStep(steps, i) {
+  if (!cinematic) return;
+  if (i >= steps.length) { endFlyOver(); return; }
+  const st = steps[i];
+  map.easeTo({ center: lngLat(st.center), zoom: st.zoom, bearing: st.bearing,
+    pitch: pitchForZoom(st.zoom), duration: st.ms, essential: true });
+  cinematic.timer = setTimeout(() => flyStep(steps, i + 1), st.ms);
+}
+
+// Once per round, on the first Tags plan snapshot: the board, spots A to D, then you.
+function startFlyOver(s, round) {
+  if (flownRound === round || !map || cinematic) return;
+  flownRound = round;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const planS = s.freeze_s || 0;
+  if (planS < 4 || !s.tags?.spots?.length || !s.player?.pos) return;
+  const steps = flyPlan(s.tags.spots, s.player.pos, planS, $("map").clientWidth);
+  if (!steps.length) return;
+  cinematic = { timer: null };
+  flyStep(steps, 0);
+}
+
 // Back to the menu: drop the connection and the saved place (the match is over for us).
 function goToMenu() {
+  endFlyOver();
+  flownRound = null;
+  lastRecap = null;
   dropConnection();
   clearSession();
   for (const k of Object.keys(keys)) keys[k] = false;
@@ -268,6 +371,7 @@ function createMap(w) {
     if (keys.up || keys.down || keys.left || keys.right) sendKeys();
   });
   map.on("dragend", () => { dragging = false; });
+  map.on("move", respotArrows);
   // The camera loop's jumpTo stops any gesture in progress (even before MapLibre starts
   // it), so the loop pauses while a mouse button or a finger is down on the map.
   map.on("rotatestart", () => { rotating = true; });
@@ -313,6 +417,12 @@ function frame() {
     render(snapshot);
   }
   if (!map || dragging || rotating || pressed) return;
+  if (cinematic) {
+    // The fly-over drives the camera: no follow, no zoom easing, only the toy town switch.
+    $("map").classList.toggle("toy", map.getZoom() >= SWITCH_ZOOM);
+    cam.last = performance.now();
+    return;
+  }
   const z = map.getZoom();
   const now = performance.now();
   const dt = Math.min(0.1, (now - (cam.last || now)) / 1000);
@@ -408,6 +518,18 @@ function addOverlays() {
       "text-font": ["Noto Sans Bold"], "text-size": 20, "text-keep-upright": false,
       "text-rotation-alignment": "map", "text-allow-overlap": true },
     paint: { "text-color": "#fff", "text-halo-color": INK, "text-halo-width": 1.5 } });
+  // Tags: the suggested route to the best spot. Walking is dashed, a ride is solid in its mode colour.
+  map.addSource("route", { type: "geojson", data: fc([]) });
+  const rideColor = ["match", ["get", "mode"], ...Object.entries(MODE_COLORS).flat(), "#888"];
+  add({ id: "route-casing", type: "line", source: "route",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#fff", "line-width": 11, "line-opacity": 0.9 } });
+  add({ id: "route-ride", type: "line", source: "route", filter: ["==", ["get", "kind"], "ride"],
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": rideColor, "line-width": 6 } });
+  add({ id: "route-walk", type: "line", source: "route", filter: ["!=", ["get", "kind"], "ride"],
+    layout: { "line-join": "round" },
+    paint: { "line-color": INK, "line-width": 4, "line-dasharray": [1.2, 1.6] } });
   add({ id: "sight", type: "fill", source: "dynamic", filter: ["==", ["get", "kind"], "sight"],
     paint: { "fill-color": "#fa5252", "fill-opacity": 0.1 } });
   add({ id: "sight-edge", type: "line", source: "dynamic",
@@ -849,8 +971,25 @@ function render(s) {
     if (!loading) loadDistrict(match.district);
     return; // draw once the district's map is in
   }
+  const alertsOn = s.mode === "tags" && !!s.tags;
+  if (s.status === "running") lastRecap = null;   // a recap is only for the round just ended
   for (const e of s.events) {
-    toast(e.kind, e.text);
+    if (e.kind === "recap" && e.recap) {
+      lastRecap = { round: match.round, recap: e.recap };
+      if (!$("overlay").hidden) drawRecap(s);
+    }
+    // The action button already shows the tag percentage: no "Tagging A" toast, and no toast
+    // that repeats the alert banner.
+    const banner = alertsOn ? alertFor(e, s.role, s.tags, s.player?.name) : null;
+    if (e.text && !(alertsOn && e.kind === "tag_started") && shouldToast(e, banner, coarsePointer)) {
+      toast(e.kind, e.text);
+    }
+    // A Bounty Hunter's tag alert: the arrow to that spot flashes for 2 s.
+    if (alertsOn && e.kind === "tag_done" && s.role === "hunter" && e.spot) {
+      spotFlash.set(e.spot, performance.now() + 2000);
+    }
+    // A Tags alert banner brings its own sound: nothing else plays for that event.
+    if (banner && showAlert(banner)) continue;
     if (e.kind === "inspection") {
       const ok = e.text.includes("valid");
       burst(ok ? "good" : "bad");
@@ -885,17 +1024,22 @@ function render(s) {
   renderMarks(s.marks || []);
   renderGround(s, toy);
   town.update(s);
-  renderScore(match);
+  renderScore(match, inTutorial(s));
   renderHud(s);
   renderTimer(s, match);
   renderCountdown(s, match);
   renderToggle(s);
+  renderAction(s);
   drawMinimap(s);
   renderPingArrow(s);
   renderParcels(s);
   renderTags(s, match.round);
   renderJail(s.jail);
   cam.target = s.player.pos;
+  if (s.mode === "tags" && s.plan) startFlyOver(s, match.round);
+  else endFlyOver();
+  tutorialRoom = inTutorial(s);
+  renderCoach(s);
   if (match.round_over && shownRound !== match.round) showResult(s, match);
   if (match.round_over && s.room && s.room.loading) {
     $("again").textContent = "Loading the next district…";
@@ -998,6 +1142,137 @@ let holdRound = null;           // round the hold state belongs to
 function clearTags() {
   for (const m of tagMarkers.values()) m.remove();
   tagMarkers.clear();
+  clearRoute();
+  arrowSnap = null;
+  for (const el of spotArrows) el.hidden = true;
+}
+
+// --- Tags: the suggested route (line on the map, label at the next stop) ---------------------
+
+let routeKey = null;      // the route.key drawn now
+let routePos = "";        // the player position the first walk leg was drawn from
+let routeLabel = null;    // maplibre marker with "Tram 4 leaves in 20 s"
+
+function clearRoute() {
+  routeKey = null;
+  routePos = "";
+  if (map?.getSource("route")) map.getSource("route").setData(fc([]));
+  if (routeLabel) { routeLabel.remove(); routeLabel = null; }
+}
+
+function renderRoute(route, pos) {
+  if (!route) { clearRoute(); return; }
+  // The line is redrawn when the route changes, or while the first leg is a walk and you
+  // move (its start follows you, so the line shortens). Not on every snapshot otherwise.
+  const walking = route.legs?.[0]?.kind === "walk" && pos ? pos.join() : "";
+  if (route.key !== routeKey || walking !== routePos) {
+    routeKey = route.key;
+    routePos = walking;
+    map.getSource("route")?.setData(routeGeoJSON(route, walking ? pos : null));
+  }
+  // The label sits at the stop and counts down; while riding the line alone is enough.
+  const next = route.next;
+  const text = next && !next.riding && next.kind === "ride"
+    ? routeLine(route, document.body.classList.contains("touch")) : "";
+  if (!text) {
+    if (routeLabel) { routeLabel.remove(); routeLabel = null; }
+    return;
+  }
+  if (!routeLabel) {
+    const el = document.createElement("div");
+    el.className = "route-label";
+    routeLabel = new maplibregl.Marker({ element: el, anchor: "bottom" })
+      .setLngLat(lngLat(next.pos)).addTo(map);
+  }
+  const el = routeLabel.getElement();
+  if (el.textContent !== text) el.textContent = text;
+  if (el.dataset.at !== next.pos.join()) {
+    el.dataset.at = next.pos.join();
+    routeLabel.setLngLat(lngLat(next.pos));
+  }
+}
+
+// --- Tags: edge arrows towards the spots (arrowTargets picks which) --------------------------
+
+const spotArrows = [];    // the .edge-arrow.spot elements: #spot-arrow first, others on demand
+const spotFlash = new Map();   // letter -> time (ms) the flash ends
+
+function spotArrowEl(i) {
+  while (spotArrows.length <= i) {
+    if (!spotArrows.length) { spotArrows.push($("spot-arrow")); continue; }
+    const el = $("spot-arrow").cloneNode(true);
+    el.removeAttribute("id");
+    for (const n of el.querySelectorAll("[id]")) n.removeAttribute("id");
+    el.hidden = true;
+    $("spot-arrow").after(el);
+    spotArrows.push(el);
+  }
+  return spotArrows[i];
+}
+
+let arrowSnap = null;     // the snapshot the spot arrows were last drawn for
+let arrowFrame = 0;       // pending requestAnimationFrame of a move-driven redraw
+
+// The camera moved (follow, drag, zoom, fly-over): redraw the spot arrows, at most once a
+// frame, so a spot that came on screen loses its arrow without waiting for a snapshot.
+function respotArrows() {
+  if (arrowFrame || !arrowSnap) return;
+  arrowFrame = requestAnimationFrame(() => {
+    arrowFrame = 0;
+    if (arrowSnap && map) renderSpotArrows(arrowSnap);
+  });
+}
+
+function renderSpotArrows(s) {
+  arrowSnap = s;
+  // The fly-over shows the spots itself: no arrows while it runs.
+  const running = s.mode === "tags" && s.status === "running" && s.tags && !cinematic;
+  const here = s.tags?.here?.spot;
+  const touchOn = document.body.classList.contains("touch");
+  const targets = running
+    ? arrowTargets(s.tags, s.role, s.tags.route, touchOn).filter((sp) => sp.letter !== here)
+    : [];
+  const now = performance.now();
+  const n = Math.max(targets.length, spotArrows.length, 1);
+  for (let i = 0; i < n; i++) {
+    const el = spotArrowEl(i);
+    const spot = targets[i];
+    edgeArrow(el, el.querySelector("i"), el.querySelector("span:last-child"),
+      spot ? spot.pos : null, s,
+      spot ? `${spot.letter} · ${fmtDist(spot.distance_m ?? metresBetween(s.player.pos, spot.pos))}` : "");
+    el.classList.toggle("flash", !!spot && (spotFlash.get(spot.letter) ?? 0) > now);
+  }
+  separateArrows(spotArrows.filter((el) => !el.hidden));
+}
+
+// Arrows for spots in the same direction would sit on top of each other: slide each one
+// along its screen edge until it clears the ones placed before it.
+function separateArrows(els) {
+  const W = 92;
+  const H = 76;
+  const width = map.getContainer().clientWidth;
+  const height = map.getContainer().clientHeight;
+  const placed = [];
+  for (const el of els) {
+    let x = parseFloat(el.style.left);
+    let y = parseFloat(el.style.top);
+    const horiz = el.dataset.edge !== "v";
+    const clash = (cx, cy) => placed.some((p) => Math.abs(p.x - cx) < W && Math.abs(p.y - cy) < H);
+    if (clash(x, y)) {
+      const x0 = x;
+      const y0 = y;
+      for (let i = 1; i <= 8; i++) {
+        const d = i * (horiz ? W : H) * (i % 2 ? 1 : -1);
+        const cx = horiz ? x0 + d : x0;
+        const cy = horiz ? y0 : y0 + d;
+        if (cx < W / 2 || cx > width - W / 2 || cy < H / 2 || cy > height - H / 2) continue;
+        if (!clash(cx, cy)) { x = cx; y = cy; break; }
+      }
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+    }
+    placed.push({ x, y });
+  }
 }
 
 // Q down or up. Only sent when it changes (key repeat is ignored).
@@ -1020,9 +1295,12 @@ function renderTags(s, round) {
   const tags = tagsMode ? s.tags : null;
   $("help-tag").hidden = !tagsMode;
   document.body.classList.toggle("tags", tagsMode);   // phone layout rules (style.css)
-  $("tag-line").hidden = !tags;
+  $("tag-line").hidden = true;   // the tracker row replaced the status line
+  renderTracker(tags ? s : null);
+  renderRoute(tags && s.status === "running" ? tags.route : null, s.player?.pos);
   if (!tags) {
     clearTags();
+    clearAlerts();
     $("tag-hint").hidden = true;
     if (holding) holding = false;
     prevHere = null;
@@ -1031,8 +1309,9 @@ function renderTags(s, round) {
   // The spot went away under a held key: let go (the server stopped it as well).
   if (holdChanged(prevHere, tags.here, holding)) setHold(false);
   prevHere = tags.here;
-  $("tag-line").textContent = statusText(tags);
-  const hint = s.status === "running" ? holdHint(tags, s.role, document.body.classList.contains("touch")) : null;
+  // The action button says the same as the hint, so the hint only shows without it.
+  const hint = s.status === "running" && !currentAction
+    ? holdHint(tags, s.role, document.body.classList.contains("touch")) : null;
   $("tag-hint").hidden = !hint;
   if (hint) $("tag-hint").textContent = hint;
   const seen = new Set();
@@ -1108,12 +1387,13 @@ function renderPlayer(p, role) {
   if (el.textContent !== face) el.textContent = face;
 }
 
-function renderScore(m) {
+function renderScore(m, tutorial) {
   $("score-you").textContent = m.score.you;
   $("score-bots").textContent = m.score.them;
   $("them-name").textContent = m.names.them;
-  const round = m.overtime ? `Overtime · round ${m.round}` : `Round ${m.round} of ${m.regulation}`;
-  $("round").textContent = round;
+  document.querySelector("#topbar .team.you").hidden = tutorial;
+  document.querySelector("#topbar .team.bots").hidden = tutorial;
+  $("round").textContent = roundLabel(m, tutorial);
   $("role").textContent = ROLE_LABEL[m.role];
   $("role").className = `chip role ${m.role}`;
   $("district").textContent = `📍 ${world.name}`;
@@ -1229,11 +1509,13 @@ function renderHud(s) {
       `${mmss(world.coffee_boost_s / world.time_scale)}.</div>`
     : "");
   // The touch buttons for T and C: the same conditions as the chips below.
+  // In Tags the action button replaces the ticket and hold buttons (the coffee one stays).
+  const tagsNow = s.mode === "tags" && !!s.tags;
   touch?.context({
-    ticket: s.stop && s.wallet && s.status === "running" ? world.ticket_price_ft : null,
+    ticket: !tagsNow && s.stop && s.wallet && s.status === "running" ? world.ticket_price_ft : null,
     coffee: coffee.cafe && coffee.brewing_s == null && s.status === "running"
       ? world.coffee_price_ft : null,
-    tag: s.tags?.here ?? null,  // the hold button (touch.js, task 12)
+    tag: tagsNow ? null : s.tags?.here ?? null,  // the hold button (touch.js, task 12)
   });
   shownDepartures = s.stop ? s.stop.departures : [];
   if (!s.stop) { $("stop").innerHTML = cafe; return; }
@@ -1415,6 +1697,26 @@ function showResult(s, m) {
         ? `You gave the Bounty Hunters the slip with ${s.stats.money} Ft left in your pocket.`
         : "The Dodger got away.")) + points;
   const host = s.room ? s.room.host : true;
+  if (inTutorial(s)) {
+    // The tutorial has no match winner: the overlay comes from the round result.
+    const won = s.won === true || s.status === "tagged";
+    $("result-emoji").textContent = won ? "🎉" : "🚨";
+    $("result-title").textContent = "Tutorial done!";
+    $("result-text").textContent = won
+      ? "You tagged the spot. Now try a real match against bots."
+      : "Not this time. Play a real match to try again.";
+    $("again").textContent = "Play a real match";
+    $("again").disabled = false;
+    $("again").dataset.action = "tutorial";
+    $("to-menu").hidden = false;
+    $("result-stats").textContent = "";
+    $("result-bank").hidden = true;
+    $("history").innerHTML = "";
+    $("recap").hidden = true;
+    $("recap-line").hidden = true;
+    $("overlay").hidden = false;
+    return;
+  }
   if (m.winner) {
     const won = m.winner === "you";
     $("result-emoji").textContent = won ? "🏆" : "💀";
@@ -1451,15 +1753,118 @@ function showResult(s, m) {
       `title="${ROLE_LABEL[r.role]} · ${r.you}:${r.them}">` +
       `${r.role === "dodger" ? "🏃" : "🤠"}</span>`)
     .join("");
+  drawRecap(s);
   $("overlay").hidden = false;
 }
 
+// The round-end recap (Tags only): trails, spots and tag marks on the minimap base.
+let lastRecap = null;   // { round, recap } from the "recap" event, kept for the result card
+
+function drawRecap(s) {
+  const canvas = $("recap");
+  const line = $("recap-line");
+  const data = lastRecap && match && lastRecap.round === match.round ? lastRecap.recap : null;
+  const show = !!data && s.mode === "tags" && !!s.tags && !!world;
+  canvas.hidden = line.hidden = !show;
+  if (!show) return;
+  const d = window.devicePixelRatio || 1;
+  const size = 220 * d;
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext("2d");
+  const layers = recapLayers(data, s.role, playerName() || "You");
+  // Fit the view to what happened (tracks, spots, marks), not to the whole district.
+  const fit = fitProjection(recapPoints(layers), size, 24 * d,
+    Math.cos((world.center[0] * Math.PI) / 180));
+  const project = fit.project;
+  const path = (pts) => {
+    c.beginPath();
+    pts.forEach((p, i) => {
+      const [x, y] = project(p);
+      if (i) c.lineTo(x, y); else c.moveTo(x, y);
+    });
+  };
+  c.fillStyle = "#fffaf0";
+  c.fillRect(0, 0, size, size);
+  c.lineCap = c.lineJoin = "round";
+  // The transit lines, faint, for orientation.
+  c.globalAlpha = 0.3;
+  c.lineWidth = 2 * d;
+  for (const ln of world.lines) {
+    path(ln.path);
+    c.strokeStyle = MODE_COLORS[ln.mode] || "#888";
+    c.stroke();
+  }
+  c.globalAlpha = 1;
+  // Trails with a white casing so they read on top of the lines.
+  for (const t of layers.tracks) {
+    path(t.points);
+    c.lineWidth = (t.width + 3) * d;
+    c.strokeStyle = "#fff";
+    c.globalAlpha = 0.9;
+    c.stroke();
+    path(t.points);
+    c.lineWidth = t.width * d;
+    c.strokeStyle = t.color;
+    c.globalAlpha = t.mine ? 1 : 0.85;
+    c.stroke();
+  }
+  c.globalAlpha = 1;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  for (const sp of layers.spots) {
+    const [x, y] = project(sp.pos);
+    c.beginPath();
+    c.arc(x, y, 8 * d, 0, 2 * Math.PI);
+    c.fillStyle = sp.state === "dry" ? "#8ce99a" : "#fff";
+    c.fill();
+    c.lineWidth = 2 * d;
+    c.strokeStyle = INK;
+    c.stroke();
+    c.font = `700 ${10 * d}px Fredoka, sans-serif`;
+    c.fillStyle = INK;
+    c.fillText(sp.letter, x, y + 0.5 * d);
+  }
+  c.font = `${14 * d}px sans-serif`;
+  for (const m of layers.marks) {
+    const [x, y] = project(m.pos);
+    c.fillText(m.icon, x, y - 11 * d);
+  }
+  // Legend: you (thick), then the other trails by team.
+  const mine = layers.tracks.find((t) => t.mine);
+  const items = [
+    ...(mine ? [{ label: "You", color: mine.color, width: mine.width }] : []),
+    ...(layers.tracks.some((t) => !t.mine && t.team === "dodger")
+      ? [{ label: "Dodgers", color: DODGER_COLOR, width: 2.5 }] : []),
+    ...(layers.tracks.some((t) => !t.mine && t.team === "hunter")
+      ? [{ label: "Hunters", color: HUNTER_COLOR, width: 2.5 }] : []),
+  ];
+  c.font = `600 ${10 * d}px Fredoka, sans-serif`;
+  c.textAlign = "left";
+  let lx = 8 * d;
+  const ly = size - 10 * d;
+  for (const it of items) {
+    c.beginPath();
+    c.moveTo(lx, ly);
+    c.lineTo(lx + 14 * d, ly);
+    c.lineWidth = it.width * d;
+    c.strokeStyle = it.color;
+    c.stroke();
+    c.fillStyle = INK;
+    c.fillText(it.label, lx + 18 * d, ly + 0.5 * d);
+    lx += 18 * d + c.measureText(it.label).width + 10 * d;
+  }
+  line.textContent = recapLine(data);
+}
+
 function nextRound() {
-  if (match && match.winner) restart();
+  if (tutorialRoom) leaveTutorialForMatch();
+  else if (match && match.winner) restart();
   else send({ type: "next" });
 }
 
 function restart() {
+  flownRound = null;
+  lastRecap = null;
   setFollow(true);
   send({ type: "restart" });
 }
@@ -1472,6 +1877,7 @@ function sendKeys() {
 
 window.addEventListener("keydown", (ev) => {
   unlock();
+  endFlyOver();
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (ev.target instanceof HTMLInputElement) return; // typing a name or a code
   if (!$("menu").hidden || !$("lobby").hidden) return;
@@ -1488,6 +1894,11 @@ window.addEventListener("keydown", (ev) => {
     return;
   }
   if (ev.code === "Enter" || ev.code === "NumpadEnter") { ev.preventDefault(); nextRound(); }
+  else if (ev.code === "Space" && tagsMode) {
+    ev.preventDefault();
+    spaceHeld = true;
+    pressAction();
+  }
   else if (ev.code === "KeyE" || ev.code === "Space") {
     ev.preventDefault(); send({ type: "use" });
   }
@@ -1506,17 +1917,20 @@ window.addEventListener("keydown", (ev) => {
   else if (ev.code === "KeyR") restart();
 });
 
-window.addEventListener("pointerdown", unlock);
+window.addEventListener("pointerdown", () => { unlock(); endFlyOver(); }, true);
 
 window.addEventListener("keyup", (ev) => {
   const dir = KEYMAP[ev.code];
   if (dir && keys[dir]) { keys[dir] = false; sendKeys(); }
   if (ev.code === "KeyQ") setHold(false);
+  if (ev.code === "Space" && spaceHeld) { spaceHeld = false; setHold(false); }
 });
 
 window.addEventListener("blur", () => {
   for (const k of Object.keys(keys)) keys[k] = false;
   sendKeys();
+  actionPointer = null;
+  spaceHeld = false;
   setHold(false);
 });
 
@@ -1535,7 +1949,8 @@ $("stop").addEventListener("mouseover", (ev) => {
 });
 $("stop").addEventListener("mouseleave", () => { hoverLine = null; });
 $("again").addEventListener("click", () => {
-  if ($("again").dataset.action === "restart") restart();
+  if ($("again").dataset.action === "tutorial") leaveTutorialForMatch();
+  else if ($("again").dataset.action === "restart") restart();
   else nextRound();
 });
 $("follow").addEventListener("click", () => setFollow(true));
@@ -1566,6 +1981,11 @@ function pickMode(m) {
     b.classList.toggle("chosen", b.dataset.mode === gameMode);
   }
   try { localStorage.setItem(MODE_KEY, gameMode); } catch { /* */ }
+  $("play-tutorial").hidden = gameMode !== "tags";
+  // How to play: the cards and the short list for Tags, the long list for Classic.
+  $("how-tags").hidden = gameMode !== "tags";
+  $("how-tags-list").hidden = gameMode !== "tags";
+  $("how-classic-list").hidden = gameMode === "tags";
 }
 for (const button of document.querySelectorAll("#mode-row [data-mode]")) {
   button.addEventListener("click", () => pickMode(button.dataset.mode));
@@ -1605,8 +2025,54 @@ if (new URLSearchParams(location.search).get("fps") === "1") {
   };
   requestAnimationFrame(tick);
 }
-$("play-solo").addEventListener("click", () =>
-  openGame({ type: "solo", rounds, mode: gameMode, name: playerName() }));
+// --- Tags: the guided first round (3.7) ---------------------------------------------------
+
+const tutorialStore = (() => { try { return localStorage; } catch { return null; } })();
+let tutorialSeen = false;   // done in memory, for when storage is off (once per page load)
+const isTutorialDone = () => tutorialSeen || tutorialDone(tutorialStore);
+function finishTutorial() {
+  tutorialSeen = true;
+  markTutorialDone(tutorialStore);
+}
+const startTutorial = () =>
+  openGame({ type: "solo", mode: "tags", tutorial: true, name: playerName() });
+const startNormalSolo = () =>
+  openGame({ type: "solo", rounds, mode: gameMode, name: playerName() });
+
+// Leaves the tutorial room and opens a normal Tags solo (Skip, "Play a real match").
+async function leaveTutorialForMatch() {
+  finishTutorial();
+  quitToMenu();
+  await startNormalSolo();
+}
+
+const inTutorial = (s) => !!s?.room?.tutorial;
+let coachKey = "";
+function renderCoach(s) {
+  const el = $("coach");
+  const tutorial = inTutorial(s) && s.mode === "tags" && !!s.tags;
+  const over = !!s.status && s.status !== "running";
+  // The round ends the tutorial, whatever the result (the match winner stays null). The
+  // result overlay takes over from the prompt.
+  if (tutorial && over) finishTutorial();
+  const on = tutorial && !over;
+  el.hidden = !on;
+  document.body.classList.toggle("coaching", on);
+  if (!on) { coachKey = ""; return; }
+  const text = coachStep(s, currentAction, document.body.classList.contains("touch"), !!cinematic);
+  $("coach-text").hidden = !text;
+  if (text !== coachKey) {
+    coachKey = text;
+    $("coach-text").textContent = text;
+  }
+}
+
+$("coach-skip").addEventListener("click", () => { leaveTutorialForMatch(); });
+$("play-tutorial").addEventListener("click", startTutorial);
+$("play-solo").addEventListener("click", () => {
+  if (gameMode === "tags" && !isTutorialDone()) startTutorial();
+  else startNormalSolo();
+});
 for (const button of document.querySelectorAll("#menu [data-size]")) {
   button.addEventListener("click", () =>
     openGame({ type: "create", size: Number(button.dataset.size), rounds, mode: gameMode,
@@ -1650,8 +2116,7 @@ function renderTimer(s, m) {
   $("round-timer").parentElement.classList.toggle("low", real <= 30 && s.status === "running");
   const free = s.runners.total > 1
     ? ` · ${s.runners.total - s.runners.caught}/${s.runners.total} free` : "";
-  $("round-label").textContent =
-    (m.overtime ? `Overtime ${m.round}` : `Round ${m.round}/${m.regulation}`) + free;
+  $("round-label").textContent = roundLabel(m, inTutorial(s), true) + free;
 }
 
 function renderCountdown(s, m) {
@@ -1669,15 +2134,178 @@ function renderCountdown(s, m) {
     el.style.animation = "";
   }
   // Tags: a small top banner (the map stays visible to plan on); classic: the full overlay.
-  $("countdown-what").textContent = s.mode === "tags"
-    ? planText(m.round, ROLE_LABEL[m.role], world.name, s.tags)
-    : `Round ${m.round} · you are the ${ROLE_LABEL[m.role]} · ${world.name}`;
+  const what = $("countdown-what");
+  if (s.mode === "tags") {
+    const b = startBanner(m.role, s.tags, m.round);
+    const key = `${b.title}|${b.line}|${b.round}|${m.role}|${inTutorial(s)}`;
+    if (what.dataset.key !== key) {
+      what.dataset.key = key;
+      what.innerHTML = `<small>${esc(planKicker(inTutorial(s), b.round, ROLE_LABEL[m.role],
+        world.name))}</small><b>${esc(b.title)}</b><span>${esc(b.line)}</span>`;
+    }
+  } else {
+    delete what.dataset.key;
+    what.textContent = `Round ${m.round} · you are the ${ROLE_LABEL[m.role]} · ${world.name}`;
+  }
+}
+
+// --- Tags: objective tracker (#tracker in the top bar) --------------------------------------
+
+const RING_COLOR = { tag: "#e0a800", wet: "#1f78d1" };
+let trackerKey = "";
+
+function renderTracker(s) {
+  const el = $("tracker");
+  el.hidden = !s;
+  document.body.classList.toggle("has-tracker", !!s);
+  if (!s) { trackerKey = ""; return; }
+  const m = trackerModel(s.tags, s.runners, s.role);
+  const spots = $("tr-spots");
+  const key = m.spots.map((c) => c.letter).join("");
+  if (key !== trackerKey) {   // one chip per spot, built once per round
+    trackerKey = key;
+    spots.innerHTML = m.spots.map(() => '<span class="tr-chip"><b></b><i></i></span>').join("");
+  }
+  m.spots.forEach((c, i) => {
+    const chip = spots.children[i];
+    chip.className = `tr-chip ${c.state}${c.pulse ? " pulse" : ""}`;
+    chip.title = c.title;
+    chip.style.setProperty("--p", c.ring == null ? "0" : String(Math.round(c.ring * 100)));
+    chip.style.setProperty("--ringc", c.ringKind ? RING_COLOR[c.ringKind] : "var(--ink)");
+    chip.classList.toggle("ringed", c.ring != null);
+    const fill = spotStyle(s.tags.spots[i]);
+    chip.style.setProperty("--fill", fill.fill);
+    chip.style.setProperty("--edge", fill.ring);
+    // Open and tagging chips show the letter, wet ones the drop and seconds, dry a check.
+    const main = c.state === "open" || c.state === "tagging" || c.state === "scrubbed"
+      ? c.letter : c.icon;
+    chip.firstChild.textContent = main;
+    chip.lastChild.textContent = main === c.letter ? "" : c.letter;
+  });
+  const { free, caught } = m.dodgers;
+  $("tr-dodgers").innerHTML =
+    `<span class="full">${"🏃".repeat(free)}<span class="gone">${"🏃".repeat(caught)}</span></span>` +
+    `<span class="short">🏃${free}/${free + caught}</span>`;
+  $("tr-goal").textContent = m.goal;
+  $("tr-hunters").innerHTML = `<span class="full">🤠 ×${m.hunters}</span>` +
+    `<span class="short">🤠${m.hunters}</span>`;
+}
+
+// --- Tags: alert banners (#alert) -------------------------------------------------------------
+
+let alertNow = null;       // the alert on screen
+let alertQueue = [];       // lower priority ones waiting
+let alertTimer = null;
+
+function drawAlert() {
+  const el = $("alert");
+  el.hidden = !alertNow;
+  if (!alertNow) return;
+  el.textContent = alertNow.text;
+  el.className = alertNow.tone;
+  void el.offsetWidth;   // restart the pop animation for a replacing alert
+  el.classList.add("pop");
+  const bar = ($("tracker").hidden ? $("topbar") : $("tracker")).getBoundingClientRect();
+  // The phone HUD strip sits under the tracker: clear it too, when it is in the banner's way
+  // (landscape keeps it in a column on the left).
+  const h = $("hud").hidden ? null : $("hud").getBoundingClientRect();
+  const a = el.getBoundingClientRect();
+  const hud = h && h.left < a.right && h.right > a.left ? h.bottom : null;
+  el.style.top = `${alertTop({ touch: document.body.classList.contains("touch"),
+    barBottom: bar.bottom, hudBottom: hud })}px`;
+}
+
+function alertEnded() {
+  ({ current: alertNow, queue: alertQueue } = nextAlert(alertQueue));
+  drawAlert();
+  if (alertNow) alertTimer = setTimeout(alertEnded, ALERT_MS);
+}
+
+// Shows (or queues) an alert. Returns true when the event has one, so that its own sound
+// is played here and nowhere else.
+function showAlert(a) {
+  if (!a) return false;
+  ({ current: alertNow, queue: alertQueue } = pickAlert(alertNow, alertQueue, a));
+  if (alertNow === a) {
+    drawAlert();
+    clearTimeout(alertTimer);
+    alertTimer = setTimeout(alertEnded, ALERT_MS);
+    if (a.sound) play(a.sound);
+  }
+  return true;
+}
+
+function clearAlerts() {
+  clearTimeout(alertTimer);
+  alertNow = null;
+  alertQueue = [];
+  $("alert").hidden = true;
+}
+
+// --- Tags: the context action button (#action-btn) ---------------------------------------------
+
+let currentAction = null;   // bestAction() of the last snapshot, or null
+let actionPointer = null;   // the pointer holding the button
+let spaceHeld = false;      // Space is down in Tags
+
+function renderAction(s) {
+  const btn = $("action-btn");
+  const on = s.mode === "tags" && !!s.tags;
+  const a = on ? bestAction(s, { holding, touch: document.body.classList.contains("touch"),
+    ticketPrice: world.ticket_price_ft }) : null;
+  currentAction = a;
+  btn.hidden = !a;
+  if (!a) return;
+  btn.className = `${a.kind}${a.hold ? " hold" : ""}${holding && a.hold ? " held" : ""}`;
+  $("action-title").textContent = a.label;
+  $("action-detail").textContent = a.detail;
+  $("action-detail").hidden = !a.detail;
+  const here = s.tags.here;
+  btn.style.setProperty("--p", String(a.hold && here ? Math.round((here.progress ?? 0) * 100) : 0));
+}
+
+// Press: a hold starts, anything else is sent once.
+function pressAction() {
+  const a = currentAction;
+  if (!a) return;
+  if (a.hold) setHold(true);
+  else if (a.msg) send(a.msg);
+}
+
+let heldByPointer = false;   // this pointer started a hold, so its click is not a press
+{
+  const btn = $("action-btn");
+  btn.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();   // no focus: Space would click the button a second time
+    unlock();
+    heldByPointer = false;
+    const a = currentAction;
+    if (!a || !a.hold || actionPointer !== null) return;
+    heldByPointer = true;
+    actionPointer = ev.pointerId;
+    btn.setPointerCapture(ev.pointerId);
+    pressAction();
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    btn.addEventListener(type, (ev) => {
+      if (ev.pointerId !== actionPointer) return;
+      actionPointer = null;
+      setHold(false);
+    });
+  }
+  btn.addEventListener("click", () => {
+    // The click after a hold ends must not press whatever one-shot action came next.
+    if (heldByPointer) { heldByPointer = false; return; }
+    if (currentAction && !currentAction.hold) pressAction();
+  });
+  btn.addEventListener("contextmenu", (ev) => ev.preventDefault());
 }
 
 // --- get on / get off switch (blue: riding or getting on, red: getting off) ----------------
 
 function renderToggle(s) {
   const el = $("ride-toggle");
+  if (s.mode === "tags" && s.tags) { el.hidden = true; return; }   // #action-btn does this
   let state = null;
   let title = "";
   let detail = "";
@@ -1892,9 +2520,7 @@ function renderPingArrow(s) {
   const goal = s.delivery && s.status === "running" ? s.delivery.pos : null;
   edgeArrow($("goal-arrow"), $("goal-pointer"), $("goal-dist"), goal, s);
   // Tags: the nearest spot worth walking to (open for Dodgers, wet for hunters).
-  const spot = s.mode === "tags" && s.status === "running" ? arrowTarget(s.tags, s.role) : null;
-  edgeArrow($("spot-arrow"), $("spot-pointer"), $("spot-dist"), spot ? spot.pos : null, s,
-    spot ? `${spot.letter} · ${fmtDist(spot.distance_m ?? metresBetween(s.player.pos, spot.pos))}` : "");
+  renderSpotArrows(s);
 }
 
 // Zoomed in and tilted, a far point can lie beyond the horizon, where project() returns
@@ -1913,6 +2539,24 @@ function showIfOnScreen(marker, pos) {
   marker.getElement().style.visibility = inView(pos) ? "" : "hidden";
 }
 
+const ARROW_HW = 44;   // half the size of an arrow with its label
+const ARROW_HH = 36;
+
+// The HUD parts that float over the map: arrows keep clear of them (container pixels).
+function noGoRects(box) {
+  const out = [];
+  const els = [$("topbar"), $("tracker"), $("minimap"), document.querySelector(".mini-icon"),
+    document.querySelector(".maplibregl-ctrl-attrib"), ...$("feed").children];
+  for (const el of els) {
+    if (!el || el.hidden) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    out.push({ left: r.left - box.left, right: r.right - box.left, top: r.top - box.top,
+      bottom: r.bottom - box.top });
+  }
+  return out;
+}
+
 // An arrow at the screen edge pointing at ``target`` (lat, lon) when it is off screen.
 // `text` replaces the plain distance label (Tags: the spot letter and distance).
 function edgeArrow(el, pointer, label, target, s, text = "") {
@@ -1921,12 +2565,27 @@ function edgeArrow(el, pointer, label, target, s, text = "") {
   // The frame the arrow runs along: clear of the top bar and the bottom controls.
   // On touch the frame follows the measured overlays (the map padding).
   const pad = touch?.padding();
-  const left = pad ? pad.left + 34 : 60;
-  const right = box.width - (pad ? pad.right + 34 : 60);
+  const side = pad && document.body.classList.contains("tags") ? 64 : 34;   // room for the label
+  let left = pad ? pad.left + side : 60;
+  // Desktop Tags: up to four spot arrows, so keep them off the HUD panel on the left.
+  if (!pad && document.body.classList.contains("tags") && !$("hud").hidden) {
+    left = Math.max(left, $("hud").getBoundingClientRect().right - box.left + 34);
+  }
+  const right = box.width - (pad ? pad.right + side : 60);
   // Tags: the status line (and on a phone the toast row) sits under the top strip.
   const tagRows = document.body.classList.contains("tags") ? 44 : 0;
-  const top = (pad ? pad.top + 34 : 110) + tagRows;
-  let bottom = box.height - (pad ? pad.bottom + 34 : 120);
+  let top = (pad ? pad.top + 34 : 110) + tagRows;
+  // Desktop Tags: the tracker row makes the top bar tall; the arrow (with its label) hangs
+  // 36 px around its anchor, so keep the anchor that far under the bar.
+  if (!pad && tagRows && !$("tracker").hidden) {
+    top = Math.max(top, $("tracker").getBoundingClientRect().bottom - box.top + 48);
+  }
+  // Desktop: whatever the top bar's height, the arrow's box stays under it.
+  if (!pad && tagRows && !$("topbar").hidden) {
+    top = Math.max(top, $("topbar").getBoundingClientRect().bottom - box.top + ARROW_HH + 4);
+  }
+  // Desktop Tags: the arrow's label hangs below its anchor, clear of the help panel.
+  let bottom = box.height - (pad ? pad.bottom + 34 : tagRows ? 160 : 120);
   if (tagRows && matchMedia("(orientation: portrait)").matches) {
     // The padding is scaled down when the overlays are tall: keep the label above the sheet.
     const sheet = parseFloat(document.body.style.getPropertyValue("--sheet-top")) || 0;
@@ -1934,10 +2593,15 @@ function edgeArrow(el, pointer, label, target, s, text = "") {
   }
   // On screen? Zoomed in and tilted, a far point can lie beyond the horizon, where
   // project() returns nonsense; projecting back and comparing catches that.
+  // On screen means anywhere in the map, not only inside the arrow frame (a spot under the
+  // top bar or near the edge is on screen).
   const p = map.project(lngLat(target));
   const back = map.unproject(p);
-  const onScreen = p.x > left && p.x < right && p.y > top && p.y < bottom &&
-    metresBetween([back.lat, back.lng], target) < 25;
+  const tagsUi = document.body.classList.contains("tags");   // Classic keeps its old frame
+  const real = metresBetween([back.lat, back.lng], target) < 25;
+  const onScreen = tagsUi
+    ? inFrame(p, box.width, box.height, 6) && real
+    : p.x > left && p.x < right && p.y > top && p.y < bottom && real;
   if (onScreen) { el.hidden = true; return; }
   // The direction from you to the target, turned with the map (not from the projection).
   const from = s.player.pos;
@@ -1954,8 +2618,14 @@ function edgeArrow(el, pointer, label, target, s, text = "") {
   const tx = sx > 0 ? (right - cx) / sx : sx < 0 ? (left - cx) / sx : Infinity;
   const ty = sy > 0 ? (bottom - cy) / sy : sy < 0 ? (top - cy) / sy : Infinity;
   const t = Math.min(tx, ty);
-  el.style.left = `${cx + sx * t}px`;
-  el.style.top = `${cy + sy * t}px`;
+  const edge = ty <= tx ? "h" : "v";   // which screen edge it sits on
+  // Slide along the edge off the HUD parts that float over the map.
+  const at = tagsUi ? avoidRects({ x: cx + sx * t, y: cy + sy * t }, edge, noGoRects(box),
+    ARROW_HW, ARROW_HH, edge === "h" ? [left, right] : [top, bottom])
+    : { x: cx + sx * t, y: cy + sy * t };
+  el.style.left = `${at.x}px`;
+  el.style.top = `${at.y}px`;
+  el.dataset.edge = edge;
   pointer.style.transform = `rotate(${Math.atan2(sy, sx)}rad)`;
   label.textContent = text || fmtDist(metresBetween(from, target));
   el.hidden = false;

@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { BEACON_HEIGHT_M, beaconLook, beaconOpacity } from "./beacon-core.js";
 import { Batcher, PROPS, cellOf, fromArrays, makeBuilding, pointInRing } from "./houses.js";
 import { TreeMask, hasUnseenTreeSpot, treeGridSpot, treeSpot } from "./tree-mask.js";
 
@@ -812,6 +813,72 @@ const ROOF_PROPS = Object.fromEntries(Object.entries(PROPS).map(([name, [x, y, z
   return [name, g];
 }));
 
+// --- spot beacons (Tags) -------------------------------------------------------------------
+// A tall thin beam on each spot with a round lettered sprite on top: two draw calls a spot,
+// and shared geometry. Low detail uses fewer sides and a smaller letter texture.
+const BEAM_RADIUS = 1.2;
+const BEAM_GEOS = new Map();
+function beamGeo(detail) {
+  if (!BEAM_GEOS.has(detail)) {
+    const sides = detail === "low" ? 8 : 16;
+    const geo = new THREE.CylinderGeometry(BEAM_RADIUS, BEAM_RADIUS, 1, sides, 1, true);
+    geo.rotateX(Math.PI / 2);       // axis along z (up), one metre tall
+    geo.translate(0, 0, 0.5);       // standing on the ground
+    BEAM_GEOS.set(detail, geo);
+  }
+  return BEAM_GEOS.get(detail);
+}
+
+const letterTextures = new Map();
+function letterTexture(label, color, size) {
+  const key = `${label}|${color}|${size}`;
+  let tex = letterTextures.get(key);
+  if (tex) return tex;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const g = canvas.getContext("2d");
+  const c = size / 2;
+  g.beginPath();
+  g.arc(c, c, c * 0.88, 0, Math.PI * 2);
+  g.fillStyle = color;
+  g.fill();
+  g.lineWidth = size * 0.08;
+  g.strokeStyle = INK;
+  g.stroke();
+  g.fillStyle = INK;
+  g.font = `700 ${Math.round(size * 0.6)}px Fredoka, "Trebuchet MS", sans-serif`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(label, c, c + size * 0.04);
+  tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  letterTextures.set(key, tex);
+  return tex;
+}
+
+function makeBeacon(letter, detail) {
+  const root = new THREE.Group();
+  const beam = new THREE.Mesh(beamGeo(detail), new THREE.MeshBasicMaterial({
+    color: "#ffffff", transparent: true, opacity: 0.4, depthWrite: false,
+    side: THREE.DoubleSide,
+  }));
+  beam.renderOrder = 4;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    transparent: true, depthTest: false, depthWrite: false,
+  }));
+  sprite.renderOrder = 5;
+  root.add(beam, sprite);
+  return { root, beam, sprite, letter, look: null, texSize: detail === "low" ? 96 : 192 };
+}
+
+function styleBeacon(b, look) {
+  b.look = look;
+  b.beam.material.color.set(look.color);
+  b.sprite.material.map = letterTexture(look.label, look.color, b.texSize);
+  b.sprite.material.needsUpdate = true;
+}
+
 // --- the layer -----------------------------------------------------------------------------
 
 // --- vehicle motion ------------------------------------------------------------------------
@@ -933,6 +1000,7 @@ export class ToyTown {
     this.ground = new THREE.Group();  // sight circles: on the ground, not scaled with people
     this.actors.add(this.ground);
     this.jail = null;
+    this.beacons = new Map();       // spot letter -> beacon (Tags only)
   }
 
   onAdd(map, gl) {
@@ -980,6 +1048,7 @@ export class ToyTown {
     this.vehicles.clear();
     this.people.clear();
     if (this.jail) { this.actors.remove(this.jail.root); this.jail = null; }
+    this.updateBeacons(null);
 
     if (this.stops) this.town.remove(this.stops);
     this.stops = new THREE.InstancedMesh(STOP_GEO,
@@ -1232,6 +1301,7 @@ export class ToyTown {
   update(s) {
     if (!this.origin) return;
     this.focus = this.local(s.player.pos[0], s.player.pos[1]);
+    this.updateBeacons(s.tags);
     const seen = new Set();
     for (const [trip, lat, lon, mode, , heading, shown = 1] of s.vehicles) {
       seen.add(trip);
@@ -1309,6 +1379,30 @@ export class ToyTown {
       const at = this.local(s.jail.pos[0], s.jail.pos[1]);
       this.jail.root.position.set(at.x, at.y, 0);
       this.jail.busy = s.jail.busy;
+    }
+  }
+
+  // Tags: one beacon per spot, made or dropped per letter, restyled only when the look changes.
+  // With no tags (classic) there are none.
+  updateBeacons(tags) {
+    const spots = tags?.spots ?? [];
+    const letters = new Set(spots.map((sp) => sp.letter));
+    for (const [letter, b] of this.beacons) {
+      if (!letters.has(letter)) { this.actors.remove(b.root); this.beacons.delete(letter); }
+    }
+    if (!this.origin) return;
+    for (const sp of spots) {
+      let b = this.beacons.get(sp.letter);
+      if (!b) {
+        b = makeBeacon(sp.letter, this.detail);
+        this.beacons.set(sp.letter, b);
+        this.actors.add(b.root);
+      }
+      const at = this.local(sp.pos[0], sp.pos[1]);
+      b.root.position.set(at.x, at.y, 0);
+      const look = beaconLook(sp);
+      if (!b.look || b.look.key !== look.key) styleBeacon(b, look);
+      else b.look = look;
     }
   }
 
@@ -1393,6 +1487,19 @@ export class ToyTown {
         rec.ring.material.opacity = 0.85 * (1 - pulse);
         rec.ring.visible = !riding;
       }
+    }
+
+    for (const b of this.beacons.values()) {
+      // The beam is at least about 6 px wide and 90 px tall on screen, so it reads from afar;
+      // the letter stays about 40 px across and sits on top of it.
+      const wide = Math.max(1, (mpp * 3) / BEAM_RADIUS);
+      const tall = b.look.height * Math.max(1, (mpp * 90) / BEACON_HEIGHT_M);
+      b.beam.scale.set(wide, wide, tall);
+      const size = mpp * 40;
+      b.sprite.scale.set(size, size, 1);
+      b.sprite.position.z = tall + size * 0.5;
+      b.beam.material.opacity = this.detail === "low" ? b.look.beamOpacity
+        : beaconOpacity(b.look, t);
     }
 
     if (this.jail) {

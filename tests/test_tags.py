@@ -43,7 +43,7 @@ def test_tags_config_properties() -> None:
 
 def test_tag_settings_are_validated() -> None:
     with pytest.raises(ValueError):
-        LiveConfig(tag_spots=1)
+        LiveConfig(tag_spots=0)
     with pytest.raises(ValueError):
         LiveConfig(tag_spots=7)
     with pytest.raises(ValueError):

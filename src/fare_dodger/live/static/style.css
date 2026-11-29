@@ -252,6 +252,7 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
   display: flex; align-items: center; gap: 14px; padding: 4px 16px; font-weight: 600; }
 #topbar[hidden] { display: none; }
 #topbar .team { font-size: 16px; }
+#topbar .team[hidden] { display: none !important; }
 #topbar .team b { font-size: 28px; font-variant-numeric: tabular-nums; }
 #topbar .you b { color: var(--ok); }
 #topbar .bots b { color: var(--danger); }
@@ -290,12 +291,18 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
   font-weight: 700; }
 
 /* --- Tags: plan banner, spot markers, status line and hint ----------------------------- */
-#countdown.plan { inset: 110px auto auto 50%; transform: translateX(-50%); background: none;
+#countdown.plan { inset: 152px auto auto 50%; transform: translateX(-50%); background: none;
   display: flex; flex-direction: column; align-items: center; place-content: unset; }
 #countdown.plan[hidden] { display: none; }
 #countdown.plan .number { font-size: 44px; -webkit-text-stroke: 3px var(--ink);
-  text-shadow: 3px 3px 0 var(--ink); }
-#countdown.plan .what { margin-top: 4px; font-size: 14px; padding: 4px 12px; white-space: nowrap; }
+  text-shadow: 3px 3px 0 var(--ink); margin-bottom: 6px; }
+#countdown.plan .what { margin-top: 8px; font-size: 14px; padding: 4px 12px; white-space: nowrap; }
+/* Plan banner text: a small head, the goal in bold, one line of rules. */
+#countdown.plan .what { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+#countdown.plan .what small { font-size: 11px; font-weight: 600; color: var(--muted); }
+#countdown.plan .what b { font-size: 16px; }
+#countdown.plan .what span { font-size: 13px; font-weight: 600; white-space: normal;
+  max-width: 460px; text-align: center; }
 #result-bank { margin: 6px 0; font-size: 20px; font-weight: 700; }
 #result-bank[hidden] { display: none; }
 #tag-line { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); z-index: 1000;
@@ -333,7 +340,14 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
   animation: bump 1.2s ease-in-out infinite; }
 .edge-arrow .arrow i { font-style: normal; display: block; line-height: 1; }
 .edge-arrow.spot .arrow { background: #ffd84a; color: var(--ink); }
-.edge-arrow .goal-dist, #ping-dist, #goal-dist, #spot-dist { white-space: nowrap; padding: 1px 8px; border: 2px solid var(--ink); border-radius: 999px;
+.edge-arrow.spot.flash .arrow { background: #ff6b6b; animation: spotflash 0.35s ease-in-out infinite; }
+@keyframes spotflash { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.3); } }
+/* Tags: "Tram 4 leaves in 20 s" at the stop the route boards at. */
+.route-label { margin-bottom: 6px; padding: 3px 10px; border: 3px solid var(--ink);
+  border-radius: 999px; background: #fff; box-shadow: 2px 2px 0 var(--ink); font-size: 14px;
+  font-weight: 700; white-space: nowrap; pointer-events: none; z-index: 900; }
+body.touch .route-label { font-size: 13px; padding: 2px 8px; }
+.edge-arrow .goal-dist, #ping-dist, #goal-dist, #spot-dist, .edge-arrow.spot > span:last-child { white-space: nowrap; padding: 1px 8px; border: 2px solid var(--ink); border-radius: 999px;
   background: #fff; font-size: 13px; font-weight: 700; }
 
 /* --- get on / get off switch ---------------------------------------------------------- */
@@ -361,13 +375,108 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
 
 body.in-menu #hud, body.in-menu #help, body.in-menu #topbar, body.in-menu #minimap,
 body.in-menu #ride-toggle, body.in-menu .edge-arrow, body.in-menu #feed,
+body.in-menu #action-btn, body.in-menu #alert,
 body.in-menu #follow { display: none !important; }
+
+/* --- Tags: objective tracker (second row of the top bar) ------------------------------- */
+body:not(.touch) #topbar:has(#tracker:not([hidden])) { flex-wrap: wrap; justify-content: center;
+  min-width: 540px; box-sizing: border-box; }
+#tracker { flex: 1 0 100%; width: 0; min-width: 100%; display: flex; align-items: center; justify-content: center;
+  gap: 18px; padding-top: 4px; border-top: 2px dashed rgba(43, 33, 24, 0.25); }
+#tracker[hidden] { display: none; }
+.tr-spots { display: flex; gap: 16px; padding: 5px 0; }
+.tr-team { font-size: 16px; white-space: nowrap; min-width: 70px; }
+.tr-team .gone { filter: grayscale(1); opacity: 0.4; }
+.tr-team .short { display: none; }
+#tr-dodgers { text-align: right; }
+.tr-right { display: flex; align-items: center; gap: 10px; min-width: 150px; }
+.tr-goal { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;
+  white-space: nowrap; }
+.tr-chip { position: relative; width: 38px; height: 38px; border-radius: 50%; display: grid;
+  place-items: center; background: var(--fill, #fff); border: 3px solid var(--edge, var(--ink));
+  color: var(--ink); font-weight: 700; font-size: 16px; line-height: 1;
+  box-shadow: 2px 2px 0 var(--ink); --p: 0; --ringc: var(--ink); }
+.tr-chip i { position: absolute; right: -4px; bottom: -4px; min-width: 15px; height: 15px;
+  border-radius: 999px; background: #fff; border: 2px solid var(--ink); font-style: normal;
+  font-size: 10px; display: grid; place-items: center; }
+.tr-chip i:empty { display: none; }
+.tr-chip.open { background: #fff; --edge: var(--ink); }
+.tr-chip.dry { color: #fff; }
+.tr-chip.scrubbed { color: #868e96; text-decoration: line-through; }
+.tr-chip.pulse { animation: spotpulse2 0.7s ease-in-out infinite; }
+@keyframes spotpulse2 { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+/* A ringed chip: the letter badge sits outside the ring, clear of the drop and the seconds. */
+.tr-chip.ringed i { right: -15px; bottom: -15px; z-index: 1; }
+.tr-chip.ringed::after { content: ""; position: absolute; inset: -8px; border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(var(--ringc) calc(var(--p) * 1%), rgba(43, 33, 24, 0.18) 0);
+  -webkit-mask: radial-gradient(circle closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask: radial-gradient(circle closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
+/* Phone: the tracker is its own panel under the top bar row (the button grid takes the
+   right of the bar), and the HUD strip moves down by its height. */
+body.touch #tracker { position: absolute; left: 0; top: calc(100% + 6px); width: auto; min-width: 0;
+  right: auto; box-sizing: border-box; width: calc(100vw - 24px - var(--sal) - var(--sar));
+  gap: 8px; padding: 4px 8px; border: 3px solid var(--ink); border-radius: 16px;
+  background: var(--paper); box-shadow: var(--shadow); }
+body.touch .tr-spots { gap: 10px; padding: 4px 0; }
+body.touch .tr-chip { width: 34px; height: 34px; font-size: 15px; }
+body.touch .tr-team { min-width: 0; font-size: 14px; }
+body.touch .tr-team .full { display: none; }
+body.touch .tr-team .short { display: inline; }
+body.touch .tr-right { min-width: 0; gap: 6px; }
+body.touch .tr-goal { font-size: 12px; white-space: normal; text-align: center; line-height: 1.1;
+  max-width: 58px; }
+body.touch.has-tracker #hud { top: calc(var(--sat) + 172px); }
+.tr-chip.wet, .tr-chip.scrubbing { font-size: 13px; }
+
+/* --- Tags: alert banner ------------------------------------------------------------------ */
+#alert { position: absolute; top: 140px; left: 50%; transform: translateX(-50%); z-index: 1150;
+  width: max-content; max-width: min(560px, calc(100vw - 24px)); padding: 8px 20px; text-align: center;
+  font-weight: 700; font-size: 20px; border: 3px solid var(--ink); border-radius: 16px;
+  box-shadow: var(--shadow); background: var(--paper); pointer-events: none; }
+#alert[hidden] { display: none; }
+#alert.pop { animation: alertpop 0.3s ease-out; }
+#alert.good { background: #d3f9d8; }
+#alert.bad { background: #ffd8d8; }
+#alert.info { background: var(--paper); }
+@keyframes alertpop { 0% { transform: translateX(-50%) scale(0.8); opacity: 0; }
+  100% { transform: translateX(-50%) scale(1); opacity: 1; } }
+
+/* --- Tags: context action button -------------------------------------------------------- */
+#action-btn { position: absolute; right: 16px; bottom: 24px; z-index: 1100; display: flex;
+  align-items: center; gap: 12px; padding: 12px 18px; border: 3px solid var(--ink);
+  border-radius: 20px; background: var(--paper); box-shadow: var(--shadow); font: inherit;
+  cursor: pointer; text-align: left; min-width: 230px; --p: 0; overflow: hidden;
+  user-select: none; -webkit-user-select: none; touch-action: none;
+  -webkit-tap-highlight-color: transparent; }
+#action-btn[hidden] { display: none; }
+#action-btn:active, #action-btn.held { transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 var(--ink); }
+#action-btn .ring { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p) * 1%);
+  background: rgba(43, 33, 24, 0.18); pointer-events: none; }
+#action-btn .label, #action-btn kbd { position: relative; }
+#action-btn .label { display: flex; flex-direction: column; line-height: 1.2; flex: 1; }
+#action-btn .label b { font-size: 19px; }
+#action-btn .label small { font-size: 12px; color: var(--muted); font-weight: 600; }
+#action-btn .label small[hidden] { display: none; }
+#action-btn kbd { font: inherit; font-size: 12px; font-weight: 700; padding: 2px 8px;
+  border: 2px solid var(--ink); border-radius: 8px; background: #fff; }
+#action-btn.tag, #action-btn.scrub { background: #ffd84a; }
+#action-btn.scrub { background: #8ccbff; }
+#action-btn.board, #action-btn.cancel { background: #d0ebff; }
+#action-btn.ticket { background: #fff3bf; }
+#action-btn.get_off { background: #ffd8d8; }
+#action-btn.stay_on { background: #d3f9d8; }
+body.touch #action-btn kbd { display: none; }
 
 /* --- main menu ---------------------------------------------------------------------- */
 #menu { position: absolute; inset: 0; z-index: 3000; display: grid; place-items: center;
   background: rgba(251, 241, 214, 0.55); backdrop-filter: blur(2px); }
 #menu[hidden] { display: none; }
-.menu-card { max-width: min(520px, calc(100vw - 32px)); }
+.menu-card { max-width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; }
+#how-tags[hidden], #how-tags-list[hidden], #how-classic-list[hidden] { display: none; }
+.how-dots { display: none; }
 .menu-logo { font-size: 64px; font-weight: 700; line-height: 1; color: var(--ink);
   text-shadow: 4px 4px 0 var(--sun); }
 .menu-sub { margin: 6px 0 16px; color: var(--muted); font-weight: 600; letter-spacing: 0.5px; }
@@ -417,6 +526,48 @@ body.in-menu #follow { display: none !important; }
 .how summary { cursor: pointer; font-weight: 700; }
 .how ul { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
 .how li { margin-bottom: 6px; }
+.how-tags { margin: 8px 0 4px; }
+.how-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+.how-tabs button { flex: 1 1 0; padding: 6px 10px; border: 3px solid var(--ink); border-radius: 12px;
+  background: var(--paper); color: var(--ink); font: inherit; font-weight: 700; font-size: 14px;
+  cursor: pointer; }
+.how-tabs button.chosen { background: var(--player); color: #fff; }
+.how-cards { display: flex; gap: 8px; }
+.how-card { flex: 1 1 0; min-width: 0; padding: 8px; border: 3px solid var(--ink); border-radius: 14px;
+  background: #fff; text-align: center; }
+.how-card h3 { margin: 6px 0 2px; font-size: 14px; }
+.how-card p { margin: 0; font-size: 12.5px; line-height: 1.3; }
+/* The picture on a card: an emoji on a CSS shape, no image files. */
+.how-art { position: relative; height: 64px; display: grid; place-items: center; font-size: 26px;
+  border-radius: 10px; background: #fffaf0; border: 2px solid var(--ink); }
+.how-art.letters { font-size: 20px; letter-spacing: 2px; }
+.how-art.ring-fill span, .how-art.ring-drain span { display: grid; place-items: center;
+  width: 48px; height: 48px; border-radius: 50%; border: 5px solid var(--ink);
+  background: #fff; font-size: 24px; }
+.how-art.ring-fill span { border-color: #ffd43b #ddd #ddd #ffd43b; }
+.how-art.ring-drain span { border-color: #4dabf7 #4dabf7 #ddd #ddd; }
+.how-art.between { background: repeating-linear-gradient(90deg, #fffaf0 0 18px, #ffe3e3 18px 20px); }
+.how-art.alarm { background: #ffe3e3; letter-spacing: 2px; }
+.how-art.scrub { background: #d0ebff; }
+@media (max-width: 640px) and (pointer: fine) {
+  .how-cards { flex-direction: column; }
+}
+@media (pointer: coarse) {
+  .how-cards { overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
+    margin: 0 -4px; padding: 0 4px; }
+  .how-cards::-webkit-scrollbar { display: none; }
+  .how-card { flex: 0 0 78%; scroll-snap-align: center; }
+  .how-tabs button { min-height: 44px; }
+  .how-dots { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+  .how-dots i { width: 10px; height: 10px; border: 2px solid var(--ink); border-radius: 50%;
+    background: var(--paper); }
+  .how-dots i.on { background: var(--ink); }
+}
+#recap { display: block; width: 200px; height: 200px; margin: 6px auto 2px; border: 3px solid var(--ink);
+  border-radius: 14px; }
+#recap[hidden], #recap-line[hidden] { display: none; }
+#recap-line { margin: 2px 0 6px; font-size: 14px; }
+body.touch #recap { width: 150px; height: 150px; margin-top: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::after { animation: none !important; transition: none !important; }
@@ -672,6 +823,15 @@ body.touch #ride-toggle .label { align-items: center; text-align: center; }
 body.touch #ride-toggle .label b { font-size: 14px; letter-spacing: 0; white-space: nowrap; }
 body.touch #ride-toggle .label small { display: none; }
 
+body.touch #action-btn {
+  right: calc(12px + var(--sar)); bottom: calc(20px + var(--sab)); width: 124px; height: 76px;
+  min-width: 0; padding: 6px 8px; border-radius: 18px; justify-content: center;
+  text-align: center; touch-action: none;
+}
+body.touch #action-btn .label { align-items: center; flex: 0 1 auto; }
+body.touch #action-btn .label b { font-size: 16px; line-height: 1.1; text-wrap: balance; }
+body.touch #action-btn .label small { font-size: 11px; }
+
 /* Minimap: 112 px under the strip, tap to grow to 200, tap again to fold to an icon. */
 body.touch #minimap { right: calc(12px + var(--sar)); top: calc(var(--strip-bottom) + 8px);
   width: 112px; height: 112px; z-index: 1100; cursor: pointer; touch-action: manipulation; }
@@ -717,13 +877,16 @@ body.touch.tags #tag-line { top: calc(var(--strip-bottom) + 8px); left: calc(52p
   text-overflow: ellipsis; max-width: calc(100vw - 52px - 128px - var(--sal) - var(--sar)); }
 body.touch.tags #feed { top: calc(var(--strip-bottom) + 44px); }
 body.touch #tag-hint { display: none; }
-body.touch #countdown.plan { inset: calc(var(--strip-bottom) + 44px) auto auto calc(12px + var(--sal));
+body.touch #countdown.plan { inset: calc(var(--strip-bottom) + 44px) auto auto calc(56px + var(--sal));
   transform: none; flex-direction: row; align-items: flex-start; gap: 8px;
-  width: calc(100vw - 150px - var(--sal) - var(--sar)); }
+  width: calc(100vw - 194px - var(--sal) - var(--sar)); }
 body.touch #countdown.plan .number { font-size: 40px; -webkit-text-stroke: 3px var(--ink);
   text-shadow: 3px 3px 0 var(--ink); }
 body.touch #countdown.plan .what { white-space: normal; text-align: left; font-size: 12px;
-  margin-top: 0; max-width: none; }
+  margin-top: 0; max-width: none; align-items: flex-start; }
+body.touch #countdown.plan .what small { display: none; }
+body.touch #countdown.plan .what b { font-size: 14px; }
+body.touch #countdown.plan .what span { font-size: 11px; text-align: left; }
 
 /* Banners fit 390 px. */
 body.touch #burst-text { font-size: 30px; padding: 56px 58px; max-width: calc(100vw - 24px); }
@@ -738,7 +901,7 @@ body.touch #countdown .number { font-size: 96px; -webkit-text-stroke: 4px var(--
   text-shadow: 6px 6px 0 var(--ink); }
 body.touch #countdown .what { max-width: calc(100vw - 32px); font-size: 16px; text-align: center; }
 body.touch .edge-arrow #goal-dist, body.touch .edge-arrow #ping-dist,
-body.touch .edge-arrow #spot-dist { font-size: 14px; }
+body.touch .edge-arrow #spot-dist, body.touch .edge-arrow.spot > span:last-child { font-size: 14px; }
 
 /* Help card (the "?" button). */
 body.touch.playing .help-card:not([hidden]) { position: fixed; inset: 0; z-index: 2100;
@@ -773,6 +936,8 @@ body.touch .menu-row span { flex: 1 0 100%; margin: 0; text-align: left; }
 body.touch .menu-row button { flex: 1 1 0; min-width: 0; padding: 9px 8px; }
 body.touch .menu-row input { min-width: 0; }
 body.touch .how summary { min-height: 44px; display: flex; align-items: center; }
+body.touch .how summary::before { content: "\25B8"; margin-right: 8px; font-size: 18px; }
+body.touch .how[open] summary::before { content: "\25BE"; }
 body.touch .lobby-code { font-size: 48px; }
 body.touch .lobby-team { min-width: 0; padding: 8px; font-size: 14px; overflow-wrap: anywhere; }
 body.touch .lobby-note { font-size: 14px; margin: 6px 0; }
@@ -855,4 +1020,25 @@ body.touch .big-emoji { font-size: 52px; }
   body.touch #overlay .card p { margin: 4px 0; }
   body.touch #overlay .card { padding-top: 10px; }
   body.touch #overlay #again, body.touch #overlay #to-menu { width: auto; min-width: 46%; }
+  body.touch #recap, body.touch #recap-line { display: none; }
 }
+
+/* --- Guided first round: the coach prompt ---------------------------------------------- */
+#coach { position: absolute; top: 286px; left: 50%; transform: translateX(-50%); z-index: 1120;
+  display: flex; align-items: center; gap: 12px; max-width: min(520px, calc(100vw - 24px));
+  padding: 8px 12px 8px 16px; font-weight: 700; font-size: 16px; background: var(--sun); }
+#coach[hidden], #coach-text[hidden] { display: none; }
+#coach button { margin: 0; padding: 4px 12px; font-size: 13px; background: var(--paper);
+  color: var(--ink); flex: none; border: 3px solid var(--ink); border-radius: 12px; font: inherit;
+  font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 2px 2px 0 var(--ink); }
+#coach button:active { transform: translate(2px, 2px); box-shadow: none; }
+body.in-menu #coach { display: none; }
+/* Phone: a strip in the band under the HUD strip (the feed's band), so it never covers the stop
+   sheet or the action button; the feed and the plan banner move down while it shows. */
+body.touch #coach { top: calc(var(--strip-bottom) + 8px); bottom: auto; left: calc(52px + var(--sal));
+  right: auto; transform: none; width: calc(100vw - 52px - 128px - var(--sal) - var(--sar));
+  box-sizing: border-box; flex-direction: row; align-items: center; gap: 6px;
+  padding: 4px 6px 4px 10px; font-size: 12px; line-height: 1.15; }
+body.touch #coach button { padding: 2px 8px; font-size: 12px; }
+body.touch.coaching.tags #feed { top: calc(var(--strip-bottom) + 100px); }
+body.touch.coaching #countdown.plan { top: calc(var(--strip-bottom) + 100px); }

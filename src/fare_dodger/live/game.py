@@ -31,6 +31,8 @@ from typing import Any
 from fare_dodger.config import LiveConfig
 from fare_dodger.live.bots import AgentState, BountyHunters, Ping
 from fare_dodger.live.dodger_bot import BotDodger
+from fare_dodger.live.recap import Recap
+from fare_dodger.live.route_hint import RouteHint, RouteHints, Target
 from fare_dodger.live.streets import RouteFollower
 from fare_dodger.live.tag_bots import TagHunters
 from fare_dodger.live.tag_dodger_bot import TagDodgerBot
@@ -303,10 +305,18 @@ class LiveGame:
         n_bot_hunters = sum(s.player is None for s in hunters) + cfg.extra_hunters
         human_hunters = [s for s in hunters if s.player is not None]
         self.tags: TagBoard | None = None
+        #: Tags: suggested routes per human, cached (``None`` in classic).
+        self.route_hints: RouteHints | None = None
+        #: The ``[lat, lon]`` legs of each player's current hint, built once per hint.
+        self._route_legs: dict[str, tuple[RouteHint, list[dict[str, Any]]]] = {}
+        #: Tags: positions and events for the round-end recap (``None`` in classic).
+        self.recap: Recap | None = Recap(cfg) if cfg.tags_mode else None
+        self._recap_sent = False
         if cfg.tags_mode:
             # Own random streams, so the classic dice (and the bots) never change.
             spots = pick_spots(world, cfg, random.Random(f"{seed}:tags"))
             self.tags = TagBoard(spots, cfg)
+            self.route_hints = RouteHints(world, cfg)
             runner_nodes, hunter_nodes = tag_starts(
                 world,
                 cfg,
@@ -784,6 +794,7 @@ class LiveGame:
         human.keys = Keys()
         human.traveller.waiting_for = None
         human.traveller.hold, human.traveller.hold_anchor = False, None
+        self._drop_route(pid)
         runner = human.runner
         if runner is not None and runner.bot is None:
             runner.player = None
@@ -831,6 +842,7 @@ class LiveGame:
         if self.t >= self.next_ping:
             self._ping()
         self._deliver()
+        self._sample_recap()
         if self._step_tags(h):
             return
         self._check_catch()
@@ -838,9 +850,37 @@ class LiveGame:
             self.status = Status.TIME_UP if self.tags is not None else Status.ESCAPED
             for pid in self.humans:
                 self._emit("end", self.summary(pid), [pid])
+            self._send_recap()
             self.caught_by = self.summary(self.default_player) if self.default_player else None
 
     # --- tags ------------------------------------------------------------------------------
+
+    def _sample_recap(self) -> None:
+        """Record every person's position for the recap (Tags only; it limits its own rate)."""
+        recap = self.recap
+        if recap is None:
+            return
+        people: list[tuple[str, str, str, Point]] = [
+            (f"r{r.index}", "dodger", r.name, r.traveller.pos) for r in self.runners
+        ]
+        for pid, human in self.humans.items():
+            if human.role is Role.HUNTER:
+                people.append((f"p:{pid}", "hunter", human.name, human.traveller.pos))
+        for k, agent in enumerate(self.hunters.agents):
+            people.append((f"b{k}", "hunter", f"Hunter bot {k + 1}", agent.pos))
+        recap.sample(self.t, people)
+
+    def _send_recap(self) -> None:
+        """Give every human the recap, once, now that the round is over (it shows where
+        everyone was, so it is never sent earlier)."""
+        recap, board = self.recap, self.tags
+        if recap is None or board is None or self._recap_sent:
+            return
+        self._recap_sent = True
+        spots = [{"letter": s.letter, "pos": s.pos, "state": s.state.value} for s in board.spots]
+        view = recap.view(self._latlon, spots)
+        for human in self.humans.values():
+            human.push(Event("recap", "", {"recap": view}))
 
     def _holding(self, who: Traveller, keys: Keys | None) -> bool:
         """Whether ``who`` counts as holding this substep: on foot, the key held and standing
@@ -885,6 +925,7 @@ class LiveGame:
         self.status = Status.TAGGED
         for pid in self.humans:
             self._emit("end", self.summary(pid), [pid])
+        self._send_recap()
         self.caught_by = self.summary(self.default_player) if self.default_player else None
         return True
 
@@ -929,6 +970,8 @@ class LiveGame:
                 continue
             text = dodger_text if dodger_side else hunter_text
             human.push(Event(ev.kind, text, dict(data)))
+        if self.recap is not None and ev.kind in ("tag_done", "tag_scrubbed", "tag_dried"):
+            self.recap.note(self.t, ev.kind, ev.letter, ev.pos, ev.name)
         if isinstance(self.hunters, TagHunters):
             self.hunters.on_tag_event(ev)
 
@@ -1203,6 +1246,8 @@ class LiveGame:
         runner.caught, runner.catcher, runner.route = True, catcher, route
         runner.traveller.waiting_for = None
         runner.package = None
+        if self.recap is not None:
+            self.recap.note(self.t, "caught", None, runner.traveller.pos, runner.name)
         for pid, human in self.humans.items():
             if pid == runner.player:
                 self._emit("end", self._runner_line(runner), [pid])
@@ -1217,6 +1262,7 @@ class LiveGame:
                 if self.default_player
                 else "Every Dodger was caught."
             )
+            self._send_recap()
 
     def _runner_line(self, runner: Runner) -> str:
         """How a caught Dodger hears about it."""
@@ -1580,6 +1626,7 @@ class LiveGame:
         key = f"r{me.index}" if dodger_side and me is not None else f"p:{pid}"
         pos = human.traveller.pos
         spots: list[dict[str, Any]] = []
+        labels: dict[str, str] = {}
         for s in board.spots:
             state = s.state
             hidden = state is SpotState.TAGGING and not see_all
@@ -1592,6 +1639,7 @@ class LiveGame:
             ):
                 label = "scrubbed"
             need = cfg.tag_hold_real_s if state is SpotState.TAGGING else cfg.tag_scrub_real_s
+            labels[s.letter] = label
             spots.append(
                 {
                     "letter": s.letter,
@@ -1646,6 +1694,105 @@ class LiveGame:
             "ping_every_s": cfg.ping_s,
             "spots": spots,
             "here": here,
+            "hunters": len(self.hunters.agents)
+            + sum(h.role is Role.HUNTER for h in self.humans.values()),
+            "route": self._route_view(pid, labels, dodger_side, over or out),
+        }
+
+    def _drop_route(self, pid: str) -> None:
+        if self.route_hints is not None:
+            self.route_hints.drop(f"p:{pid}")
+        self._route_legs.pop(pid, None)
+
+    def _route_view(
+        self, pid: str, labels: dict[str, str], dodger_side: bool, finished: bool
+    ) -> dict[str, Any] | None:
+        """The suggested route of one player, built from their own view's spot labels only.
+
+        Dodgers go to open or scrubbed spots. Hunters go to wet or scrubbing ones, else to open
+        or scrubbed ones (a guard post). A spot being tagged looks open to hunters, so their
+        route is the same whether or not a Dodger is tagging."""
+        hints, board = self.route_hints, self.tags
+        if hints is None or board is None:
+            return None
+        if finished:
+            self._drop_route(pid)
+            return None
+        t, scale = self.t, self.cfg.time_scale
+        traveller = self.humans[pid].traveller
+        free = {"open", "scrubbed"}
+        wanted = free if dodger_side else {"wet", "scrubbing"}
+        chosen = [s for s in board.spots if labels[s.letter] in wanted]
+        if not dodger_side and not chosen:
+            chosen = [s for s in board.spots if labels[s.letter] in free]
+        if any(distance(traveller.pos, s.pos) <= self.cfg.tag_radius_m for s in chosen):
+            return None  # standing on a target: the action button takes over
+        targets = [Target(s.letter, s.node, s.pos) for s in chosen]
+        riding = traveller.ride.trip if traveller.ride is not None else None
+        waiting = traveller.waiting_for.trip if traveller.waiting_for is not None else None
+        hint = hints.get(f"p:{pid}", traveller.pos, t, targets, riding, waiting)
+        if hint is not None and hint.spot not in {x.letter for x in targets}:
+            # A cached hint whose spot has just dried (the cache holds a hint for a second):
+            # plan again now instead of pointing at it or showing nothing.
+            hints.drop(f"p:{pid}")
+            hint = hints.get(f"p:{pid}", traveller.pos, t, targets, riding, waiting)
+            if hint is not None and hint.spot not in {x.letter for x in targets}:
+                hint = None
+        if hint is None:
+            return None
+        spot = board.spot(hint.spot)
+        start = 0
+        if riding is not None:
+            on = next((i for i, leg in enumerate(hint.legs) if leg.trip == riding), None)
+            if on is None:
+                # A ride off the hint: it starts at a station the player is only passing, so
+                # show nothing of it, only the final walk to the spot.
+                last = len(hint.legs) - 1
+                on = last if hint.legs[last].kind == "walk" else len(hint.legs)
+            start = on
+        cached = self._route_legs.get(pid)
+        if cached is None or cached[0] is not hint:
+            cached = (
+                hint,
+                [
+                    {
+                        "kind": leg.kind,
+                        "mode": leg.mode if leg.kind == "ride" else "walk",
+                        "route": leg.route,
+                        "path": [self._latlon(q) for q in leg.path],
+                    }
+                    for leg in hint.legs
+                ],
+            )
+            self._route_legs[pid] = cached
+        nxt: dict[str, Any] = {
+            "kind": "walk",
+            "to": hint.spot,
+            "metres": round(distance(traveller.pos, spot.pos)),
+        }
+        for leg in hint.legs[start:]:
+            if leg.kind == "ride":
+                nxt = {
+                    "kind": "ride",
+                    "mode": leg.mode,
+                    "route": leg.route,
+                    "headsign": leg.headsign,
+                    "stop": leg.from_name,
+                    "pos": self._latlon(leg.board) if leg.board is not None else None,
+                    "trip": leg.trip,
+                    "leaves_in_s": max(0, round((leg.dep - t) / scale)),
+                    "riding": leg.trip == riding,
+                    "off_at": leg.to_name,
+                }
+                break
+        ride = hint.first_ride
+        first = "walk" if ride is None else ride.trip
+        return {
+            "spot": hint.spot,
+            "key": f"{hint.spot}:{first}:{start}",
+            "arrive_s": max(0, round((hint.arrive - t) / scale)),
+            "next": nxt,
+            "legs": cached[1][start:],
         }
 
 

@@ -6,12 +6,15 @@ The server owns the game state. A player opens ``/ws`` and sends one of::
      "mode": "classic" | "tags"}                         # 1v1, 2v2 or 3v3
     {"type": "join", "code": str, "name": str}           # an open room, by its code
     {"type": "solo", "role": "dodger" | "hunter" | null, "rounds": 3 | 6,
-     "mode": "classic" | "tags"}                         # started at once
+     "mode": "classic" | "tags", "tutorial": bool}       # started at once
     {"type": "resume", "code": str, "token": str}        # take your place back (see below)
     {"type": "leave", "code": str, "token": str}         # give a held seat up from a new socket
 
 ``rounds`` is the match length: best of 3 (quick) or best of 6 (long; the default). ``mode`` is
 the room's rules, ``"classic"`` or ``"tags"``; anything else (or nothing) means the config default.
+``"tutorial": true`` (a real bool, on ``solo`` only) makes a guided first round: Tags, the Dodger
+side, one spot, one slow bot hunter (see ``TUTORIAL_RULES``). The room plays that one round and
+never starts another; its snapshot ``room`` block has ``"tutorial": true``.
 
 (``/ws?role=dodger`` is a shortcut for ``solo``.) After ``create``, ``join``, ``solo`` or
 ``resume`` the server first sends ``{"type": "welcome", "pid": str, "token": str, "code": str,
@@ -96,6 +99,25 @@ TICK_S = 0.05
 MAX_TICK_S = 0.25
 #: Real seconds between the end of a round and the next one (the host can skip it).
 ROUND_BREAK_S = 8.0
+
+#: Config overrides of the guided first round: one spot about 500 m from the player, one bot
+#: hunter that starts far away, waits 20 s and walks at half speed, a short round.
+TUTORIAL_RULES: dict[str, Any] = {
+    "mode": "tags",
+    "tag_spots": 1,
+    "tags_to_win": 1,
+    "tag_round_real_s": 60.0,
+    "tag_plan_real_s": 8.0,
+    "tag_hunter_extra": 0,
+    "tag_ping_every_s": 900,
+    "tag_start_m": 500.0,
+    "bot_walk_factor": 0.5,
+    "bot_wait_real_s": 20.0,
+    "inspected_share": 0.0,
+    "start_times": (),
+    "start_time": "10:00",
+    "regulation_rounds": 2,
+}
 #: Seconds a new connection has to say what it wants.
 HELLO_TIMEOUT_S = 30.0
 #: A snapshot that cannot be sent this fast is skipped for that player.
@@ -269,6 +291,8 @@ class Room:
     rounds: int = ROUNDS[-1]
     #: The rules of the room's matches: "classic" or "tags".
     mode: str = "classic"
+    #: A guided first round (see ``TUTORIAL_RULES``): one round, never a second.
+    tutorial: bool = False
     members: dict[str, Member] = field(default_factory=dict)
     match: Match | None = None
     last_input: float = 0.0
@@ -508,7 +532,13 @@ def create_app(
         close(victim)
         return True
 
-    def new_room(size: int, member: Member, rounds: object = None, mode: object = None) -> Room:
+    def new_room(
+        size: int,
+        member: Member,
+        rounds: object = None,
+        mode: object = None,
+        tutorial: bool = False,
+    ) -> Room:
         check_ip(member.ip)  # first, so a refused create never closes another room
         if len(rooms) >= caps.max_matches and not evict_longest_away():
             msg = "The server is full right now. Try again in a few minutes."
@@ -521,7 +551,8 @@ def create_app(
             size,
             member.pid,
             rounds if rounds in ROUNDS else ROUNDS[-1],
-            mode if isinstance(mode, str) and mode in MODES else cfg.mode,
+            "tags" if tutorial else mode if isinstance(mode, str) and mode in MODES else cfg.mode,
+            tutorial,
         )
         room.last_input = clock()
         room.members[member.pid] = member
@@ -572,7 +603,10 @@ def create_app(
             teams.append(Team(default if len(players) != 1 else players[0][1], players))
         seed = cfg.seed if cfg.seed is not None else random.randrange(2**31)
         first = start or random.choice((Role.DODGER, Role.HUNTER))
-        match_cfg = cfg.model_copy(update={"regulation_rounds": room.rounds, "mode": room.mode})
+        rules: dict[str, Any] = {"regulation_rounds": room.rounds, "mode": room.mode}
+        if room.tutorial:
+            rules.update(TUTORIAL_RULES)
+        match_cfg = cfg.model_copy(update=rules)
         match = Match(pool, match_cfg, seed, teams=teams, size=room.size, start=first, begin=False)
 
         def begin() -> None:
@@ -723,7 +757,7 @@ def create_app(
                 match.game.clear_holds()  # a hold set while planning does not carry over
             match.game.step(dt * cfg.time_scale)
         match.update()
-        if match.round_recorded and match.winner is None:
+        if match.round_recorded and match.winner is None and not room.tutorial:
             if room.round_over_at is None:
                 room.round_over_at = now
             elif now - room.round_over_at >= ROUND_BREAK_S:
@@ -739,7 +773,7 @@ def create_app(
 
     def snapshot(room: Room, match: Match, pid: str, now: float) -> dict[str, Any]:
         next_in = None
-        if room.round_over_at is not None and match.winner is None:
+        if room.round_over_at is not None and match.winner is None and not room.tutorial:
             next_in = round(max(0.0, ROUND_BREAK_S - (now - room.round_over_at)), 1)
         return {
             "type": "snapshot",
@@ -751,6 +785,7 @@ def create_app(
                 "code": room.code,
                 "host": room.host == pid,
                 "next_round_in": next_in,
+                "tutorial": room.tutorial,
                 "players": len(room.members),
                 "loading": next_in is not None and not pool.ready(match.upcoming_district()),
             },
@@ -775,7 +810,7 @@ def create_app(
         if kind == "restart" and host and match.winner is not None:
             room.match = None
             room.lobby_dirty = True
-        elif kind == "next" and host and match.round_recorded:
+        elif kind == "next" and host and match.round_recorded and not room.tutorial:
             next_round(room, match)
         elif pid in match.game.humans and (
             (isinstance(kind, str) and kind in PLAN_ACTIONS[match.game.tags is not None])
@@ -839,9 +874,13 @@ def create_app(
                 room = join_room(str(hello.get("code", "")), member)
             elif kind == "solo":
                 member.name = clean_name(hello.get("name"), "You")
-                room = new_room(1, member, hello.get("rounds"), hello.get("mode"))
+                tutorial = hello.get("tutorial") is True
+                room = new_room(1, member, hello.get("rounds"), hello.get("mode"), tutorial)
                 wanted = hello.get("role")
-                start_match(room, Role(wanted) if wanted in ("dodger", "hunter") else None)
+                if tutorial:
+                    start_match(room, Role.DODGER)
+                else:
+                    start_match(room, Role(wanted) if wanted in ("dodger", "hunter") else None)
             else:
                 msg = "Say create, join, solo or resume first."
                 raise RefusedError(msg)

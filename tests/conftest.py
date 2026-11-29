@@ -31,3 +31,11 @@ def fixture_feed(mini_gtfs_dir: Path, fixture_network_config: NetworkConfig) -> 
 @pytest.fixture(scope="session")
 def timetable(fixture_feed: RawFeed, fixture_network_config: NetworkConfig) -> Timetable:
     return build_timetable(fixture_feed, fixture_network_config)
+
+
+@pytest.fixture(autouse=True)
+def _full_route_budget() -> None:
+    """The shared hint budget is wall-clock based: start every test with a full bucket."""
+    from fare_dodger.live.route_hint import ROUTE_BUDGET
+
+    ROUTE_BUDGET.refill()

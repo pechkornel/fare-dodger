@@ -14,6 +14,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
   hold button on touch, and a mode row in the menu (ADR 0021).
 - `fare-dodger balance --mode tags` runs the Tags variants (`configs/balance-tags.toml`).
   The Dodger side wins 37% of bot rounds, below the 50% aim (see ADR 0021 for the options).
+- Live game: **the first minute of a Tags round** (ADR 0022). An objective tracker at the top
+  (spots A to D with states and rings, Dodgers free, hunters, goal), lettered beacons in the
+  3D town and edge arrows with distances, one context action button (also **Space** on
+  desktop) for tag, scrub, board, get off, ticket and cancel, and alert banners with sounds
+  for tag events.
+- Live game: a **suggested route** to the best spot, computed on the server with the RAPTOR
+  router from the player's own view only, drawn on the map with a countdown label such as
+  "Tram 4 leaves in 20 s". It refreshes every 6 real seconds or when the plan breaks.
+- Live game: a start banner with a camera fly-over of the spots, a skippable **60 second
+  tutorial** round (one spot, one slow bot hunter, coach prompts) that "Play solo" offers
+  until it is done, illustrated **how to play cards** for each side, and a round-end **recap**
+  minimap with trails and tag events (sent once after the round, under 20 KB).
 
 ### Changed
 - Live game: Tags is the default mode (`mode = "tags"` in `configs/live.toml` and in the

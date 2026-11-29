@@ -24,6 +24,7 @@ SPOT_KEYS = {
 }  # fmt: skip
 TAGS_KEYS = {
     "to_win", "dried", "hold_s", "wet_s", "scrub_s", "radius_m", "ping_every_s", "spots", "here",
+    "hunters", "route",
 }  # fmt: skip
 
 
