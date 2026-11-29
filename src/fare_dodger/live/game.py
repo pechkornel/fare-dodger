@@ -32,6 +32,9 @@ from fare_dodger.config import LiveConfig
 from fare_dodger.live.bots import AgentState, BountyHunters, Ping
 from fare_dodger.live.dodger_bot import BotDodger
 from fare_dodger.live.streets import RouteFollower
+from fare_dodger.live.tag_bots import TagHunters
+from fare_dodger.live.tag_dodger_bot import TagDodgerBot
+from fare_dodger.live.tags import Holder, SpotState, TagBoard, TagEvent, pick_spots, tag_starts
 from fare_dodger.live.world import (
     Departure,
     Point,
@@ -55,6 +58,8 @@ VIA_STOPS = 3
 AHEAD_M = 1500.0
 #: Movement and catches are evaluated at least this often (timetable seconds).
 MAX_SUBSTEP_S = 1.0
+#: A hold (Tags) breaks when the holder is moved more than this from where it began.
+HOLD_STILL_M = 0.5
 #: Blocked by a wall, try these turns (radians) to slide along it, the straight way first.
 SLIDE_ANGLES = (0.0, 0.6, -0.6, 1.2, -1.2)
 #: A package's destination is a station reachable from it with at most this many rides,
@@ -66,10 +71,21 @@ PACKAGE_STATION_M = 500.0
 PACKAGE_STREET_SPOTS = 30
 
 
+_COUNT_WORDS = {1: "One tag", 2: "Two tags", 3: "Three tags", 4: "Four tags"}
+
+
+def _count_word(n: int) -> str:
+    return _COUNT_WORDS.get(n, f"{n} tags")
+
+
 class Status(StrEnum):
     RUNNING = "running"
     CAUGHT = "caught"
     ESCAPED = "escaped"
+    #: Tags mode: enough tags dried, the Dodgers win.
+    TAGGED = "tagged"
+    #: Tags mode: the clock ran out, the hunters win.
+    TIME_UP = "time_up"
 
 
 class Role(StrEnum):
@@ -146,12 +162,18 @@ class Traveller:
     sprinting: bool = False
     #: A bot's street route.
     follower: RouteFollower = field(default_factory=RouteFollower)
+    #: Tags mode: the action key is held (tag or scrub a spot).
+    hold: bool = False
+    #: Where the current hold began; moving away from it breaks the hold.
+    hold_anchor: Point | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Event:
     kind: str
     text: str
+    #: Extra fields (Tags events: spot, pos, by, dried, to_win).
+    data: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +223,8 @@ class Runner:
     route: str | None = None
     package: Package | None = None
     deliveries: int = 0
+    #: Tags mode: tags this Dodger finished.
+    tags_done: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +244,10 @@ MARK_EVERY_REAL_S = 1.0
 BOT_MARK_EVERY_REAL_S = 15.0
 
 
+#: Events kept per human between snapshots (an away player does not drain them).
+MAX_QUEUED_EVENTS = 50
+
+
 @dataclass
 class Human:
     """A human player in the round, on either side."""
@@ -232,6 +260,12 @@ class Human:
     #: Their Dodger, when they run.
     runner: Runner | None = None
 
+    def push(self, event: Event) -> None:
+        """Queue an event; a player who is away and never drains keeps only the newest."""
+        self.events.append(event)
+        if len(self.events) > MAX_QUEUED_EVENTS:
+            del self.events[:-MAX_QUEUED_EVENTS]
+
 
 #: The human in a single-player round.
 YOU = "you"
@@ -239,7 +273,7 @@ YOU = "you"
 
 class LiveGame:
     """One round. ``runners`` and ``hunters`` are the two teams' seats (humans or bots); the
-    Bounty Hunters also get ``cfg.hunter_extra`` more bots. Without seats it is a
+    Bounty Hunters also get ``cfg.extra_hunters`` more bots. Without seats it is a
     single-player round: you play ``role``, everyone else is a bot."""
 
     def __init__(
@@ -264,13 +298,27 @@ class LiveGame:
         #: When each Dodger bot last warned its team (runner index -> time).
         self._bot_warned: dict[int, float] = {}
         self.caught_by: str | None = None
-        self.next_ping = cfg.start_seconds + cfg.ping_every_s
+        self.next_ping = cfg.start_seconds + cfg.ping_s
         rng = random.Random(seed)
-        n_bot_hunters = sum(s.player is None for s in hunters) + cfg.hunter_extra
+        n_bot_hunters = sum(s.player is None for s in hunters) + cfg.extra_hunters
         human_hunters = [s for s in hunters if s.player is not None]
-        runner_nodes, hunter_nodes = self._starts(
-            rng, len(runners), len(human_hunters) + n_bot_hunters
-        )
+        self.tags: TagBoard | None = None
+        if cfg.tags_mode:
+            # Own random streams, so the classic dice (and the bots) never change.
+            spots = pick_spots(world, cfg, random.Random(f"{seed}:tags"))
+            self.tags = TagBoard(spots, cfg)
+            runner_nodes, hunter_nodes = tag_starts(
+                world,
+                cfg,
+                spots,
+                random.Random(f"{seed}:tagstart"),
+                len(runners),
+                len(human_hunters) + n_bot_hunters,
+            )
+        else:
+            runner_nodes, hunter_nodes = self._starts(
+                rng, len(runners), len(human_hunters) + n_bot_hunters
+            )
         xy, names = world.node_xy, world.tt.node_name
         # A separate stream, so the inspected trips do not change the start positions.
         inspected = random.Random(f"{seed}:inspected")
@@ -286,7 +334,7 @@ class LiveGame:
                 i, seat.name, Traveller(xy[node], money=cfg.start_money_ft), seat.player
             )
             if seat.player is None:
-                runner.bot = BotDodger(world, cfg, random.Random(f"{seed}:bot{i}"), i)
+                runner.bot = self._new_dodger_bot(i)
             else:
                 self.humans[seat.player] = Human(
                     Role.DODGER, seat.name, runner.traveller, runner=runner
@@ -297,10 +345,16 @@ class LiveGame:
             self.humans[seat.player] = Human(
                 Role.HUNTER, seat.name, Traveller(xy[node], pays_fares=False)
             )
-        self.hunters = BountyHunters(world, cfg, hunter_nodes[len(human_hunters) :], rng)
+        bot_nodes = hunter_nodes[len(human_hunters) :]
+        self.hunters: BountyHunters = (
+            TagHunters(world, cfg, bot_nodes, rng, self.tags)
+            if self.tags is not None
+            else BountyHunters(world, cfg, bot_nodes, rng)
+        )
         self.default_player = next(iter(self.humans), None)
-        for _ in range(cfg.packages_waiting):
-            self._add_package()
+        if self.tags is None:  # Tags rounds have no packages
+            for _ in range(cfg.packages_waiting):
+                self._add_package()
         for pid, human in self.humans.items():
             here = names[world.nearest_node(human.traveller.pos) or 0]
             if human.role is Role.DODGER:
@@ -310,11 +364,18 @@ class LiveGame:
                     "start", f"You are a Bounty Hunter at {here}. Find the Dodgers!", to=[pid]
                 )
 
+    def _new_dodger_bot(self, index: int) -> BotDodger:
+        """The bot that plays Dodger ``index`` (a Tags bot in Tags rounds)."""
+        rng = random.Random(f"{self.seed}:bot{index}")
+        if self.cfg.tags_mode:
+            return TagDodgerBot(self.world, self.cfg, rng, index)
+        return BotDodger(self.world, self.cfg, rng, index)
+
     def _starts(
         self, rng: random.Random, n_runners: int, n_hunters: int
     ) -> tuple[list[int], list[int]]:
         """Random starts at stations with onward departures (not dead ends at the area edge):
-        the Dodgers apart, every Bounty Hunter at least ``min_start_distance_min`` from every
+        the Dodgers apart, every Bounty Hunter at least ``start_gap_min`` from every
         Dodger when possible."""
         world = self.world
         nodes = world.boarding_nodes or list(range(world.tt.n_nodes))
@@ -325,7 +386,7 @@ class LiveGame:
         )
         near = set(
             reachable(
-                world.tt, runners, self.cfg.start_seconds, self.cfg.min_start_distance_min * 60
+                world.tt, runners, self.cfg.start_seconds, self.cfg.start_gap_min * 60
             ).reached()
         )
         far = [n for n in nodes if n not in near]
@@ -388,21 +449,27 @@ class LiveGame:
 
     # --- messages -------------------------------------------------------------------------
 
-    def _emit(self, kind: str, text: str, to: list[str] | None = None) -> None:
+    def _emit(
+        self,
+        kind: str,
+        text: str,
+        to: list[str] | None = None,
+        data: dict[str, Any] | None = None,
+    ) -> None:
         """A message for some human players (everyone when ``to`` is ``None``)."""
         for pid in self.humans if to is None else to:
-            self.humans[pid].events.append(Event(kind, text))
+            self.humans[pid].push(Event(kind, text, data))
 
     def _announce(self, kind: str, to_runners: str, to_hunters: str) -> None:
         for human in self.humans.values():
             text = to_runners if human.role is Role.DODGER else to_hunters
-            human.events.append(Event(kind, text))
+            human.push(Event(kind, text))
 
     def _tell(self, who: Traveller, kind: str, text: str) -> None:
         """An event about ``who``, shown only to that human (bots are told nothing)."""
         for human in self.humans.values():
             if human.traveller is who:
-                human.events.append(Event(kind, text))
+                human.push(Event(kind, text))
 
     def drain_events(self, pid: str | None = None) -> list[Event]:
         human = self.humans[self._pid(pid)]
@@ -499,6 +566,22 @@ class LiveGame:
 
     def set_keys(self, keys: Keys, pid: str | None = None) -> None:
         self.humans[self._pid(pid)].keys = keys
+
+    def set_hold(self, on: bool, pid: str | None = None) -> None:
+        """Hold or release the action key at a tag spot (Tags rounds only)."""
+        human = self._active(pid)
+        if human is None or self.tags is None:
+            return
+        human.traveller.hold = on
+        if not on:
+            human.traveller.hold_anchor = None
+
+    def clear_holds(self) -> None:
+        """Release every hold (the plan phase ends: a key held then must be pressed again)."""
+        for human in self.humans.values():
+            human.traveller.hold, human.traveller.hold_anchor = False, None
+        for runner in self.runners:
+            runner.traveller.hold, runner.traveller.hold_anchor = False, None
 
     def mark(self, latlon: tuple[float, float], pid: str | None = None) -> None:
         """Ping a spot on the map for your team (the middle mouse button)."""
@@ -700,12 +783,11 @@ class LiveGame:
             return
         human.keys = Keys()
         human.traveller.waiting_for = None
+        human.traveller.hold, human.traveller.hold_anchor = False, None
         runner = human.runner
         if runner is not None and runner.bot is None:
             runner.player = None
-            runner.bot = BotDodger(
-                self.world, self.cfg, random.Random(f"{self.seed}:bot{runner.index}"), runner.index
-            )
+            runner.bot = self._new_dodger_bot(runner.index)
         if human.role is Role.HUNTER:
             del self.humans[pid]
             if self.default_player == pid:
@@ -749,12 +831,106 @@ class LiveGame:
         if self.t >= self.next_ping:
             self._ping()
         self._deliver()
+        if self._step_tags(h):
+            return
         self._check_catch()
         if self.status is Status.RUNNING and self.t >= self.cfg.end_seconds:
-            self.status = Status.ESCAPED
+            self.status = Status.TIME_UP if self.tags is not None else Status.ESCAPED
             for pid in self.humans:
                 self._emit("end", self.summary(pid), [pid])
             self.caught_by = self.summary(self.default_player) if self.default_player else None
+
+    # --- tags ------------------------------------------------------------------------------
+
+    def _holding(self, who: Traveller, keys: Keys | None) -> bool:
+        """Whether ``who`` counts as holding this substep: on foot, the key held and standing
+        still (moving more than ``HOLD_STILL_M`` from where the hold began, or a direction
+        key, breaks the hold and starts a new one from the current spot)."""
+        on_foot = who.ride is None and who.held_until is None and who.brewing_until is None
+        if not (who.hold and on_foot):
+            who.hold_anchor = None
+            return False
+        moving = keys is not None and (keys.up or keys.down or keys.left or keys.right)
+        if who.hold_anchor is None:
+            who.hold_anchor = who.pos
+            return not moving
+        if moving or distance(who.pos, who.hold_anchor) > HOLD_STILL_M:
+            who.hold_anchor = who.pos
+            return False
+        return True
+
+    def _step_tags(self, h: float) -> bool:
+        """Advance the tag spots by one substep. Returns ``True`` when it ended the round
+        (enough tags dried)."""
+        board = self.tags
+        if board is None:
+            return False
+        holders: list[Holder] = []
+        for runner in self.in_play():
+            keys = self.humans[runner.player].keys if runner.player is not None else None
+            if self._holding(runner.traveller, keys):
+                holders.append(Holder(f"r{runner.index}", True, runner.traveller.pos, runner.name))
+        for pid, human in self.humans.items():
+            if human.role is Role.HUNTER and self._holding(human.traveller, human.keys):
+                holders.append(Holder(f"p:{pid}", False, human.traveller.pos, human.name))
+        if isinstance(self.hunters, TagHunters):
+            for k in self.hunters.scrubbers():
+                agent = self.hunters.agents[k]
+                if agent.trip is None:
+                    holders.append(Holder(f"b{k}", False, agent.pos, f"Hunter bot {k + 1}"))
+        for ev in board.step(h / self.cfg.time_scale, holders):
+            self._tag_event(ev)
+        if not board.spots or not board.won:  # a district with no spots has nothing to win
+            return False
+        self.status = Status.TAGGED
+        for pid in self.humans:
+            self._emit("end", self.summary(pid), [pid])
+        self.caught_by = self.summary(self.default_player) if self.default_player else None
+        return True
+
+    def _tag_event(self, ev: TagEvent) -> None:
+        """Tell the humans about a tag event (and the hunter bots)."""
+        board = self.tags
+        assert board is not None
+        spot, wet = board.spot(ev.letter), int(self.cfg.tag_wet_real_s)
+        data: dict[str, Any] = {
+            "spot": ev.letter,
+            "pos": self._latlon(ev.pos),
+            "by": ev.name,
+            "dried": board.dried,
+            "to_win": board.to_win,
+        }
+        letter = ev.letter
+        dodgers_only = False
+        dodger_text, hunter_text = "", ""
+        match ev.kind:
+            case "tag_started":
+                dodgers_only, dodger_text = True, f"Tagging {letter}…"
+            case "tag_cancelled":
+                dodgers_only, dodger_text = True, f"Tag at {letter} cancelled."
+            case "tag_done":
+                if ev.key is not None and ev.key.startswith("r"):
+                    self.runners[int(ev.key[1:])].tags_done += 1
+                dodger_text = f"{letter} is tagged! Guard it: it dries in {wet} s."
+                hunter_text = (
+                    f"The Dodgers tagged {letter} (near {spot.near})! Scrub it within {wet} s."
+                )
+            case "scrub_started":
+                dodger_text = hunter_text = f"{letter} is being scrubbed!"
+            case "scrub_cancelled":
+                dodger_text = hunter_text = f"The scrub at {letter} stopped."
+            case "tag_scrubbed":
+                dodger_text = hunter_text = f"{letter} was scrubbed."
+            case "tag_dried":
+                dodger_text = hunter_text = f"{letter} dried: {board.dried} of {board.to_win}."
+        for human in self.humans.values():
+            dodger_side = human.role is Role.DODGER
+            if dodgers_only and not dodger_side:
+                continue
+            text = dodger_text if dodger_side else hunter_text
+            human.push(Event(ev.kind, text, dict(data)))
+        if isinstance(self.hunters, TagHunters):
+            self.hunters.on_tag_event(ev)
 
     def _move(
         self,
@@ -938,7 +1114,7 @@ class LiveGame:
         return "the Dodger" if len(self.runners) == 1 else runner.name
 
     def _ping(self) -> None:
-        self.next_ping += self.cfg.ping_every_s
+        self.next_ping += self.cfg.ping_s
         for runner in self.in_play():
             node = self.world.nearest_node(runner.traveller.pos)
             assert node is not None
@@ -1059,6 +1235,15 @@ class LiveGame:
         """How the round went, told to one player (their own catches, their own escape)."""
         human = self.humans[pid]
         runner_side = human.role is Role.DODGER
+        if self.tags is not None and self.status in (Status.TAGGED, Status.TIME_UP):
+            board = self.tags
+            if self.status is Status.TAGGED:
+                if runner_side:
+                    return f"{_count_word(board.to_win)} dried. Round won!"
+                return f"{_count_word(board.to_win)} dried: the Dodgers took the round."
+            if runner_side:
+                return f"Time's up: only {board.dried} of {board.to_win} tags dried."
+            return "Time's up: you held the spots."
         if len(self.runners) == 1:
             only = self.runners[0]
             if runner_side:
@@ -1083,7 +1268,16 @@ class LiveGame:
         return " ".join(lines)
 
     def result(self) -> tuple[int, int]:
-        """Points so far: (Dodgers still free, Dodgers caught). Final once the round is over."""
+        """Points so far: (Dodgers still free, Dodgers caught). Final once the round is over.
+        In Tags a round goes wholly to one side: ``(n, 0)`` when the tags dried, ``(0, n)``
+        when the Dodgers were caught or the clock ran out, ``(0, 0)`` while running."""
+        if self.tags is not None:
+            n = len(self.runners)
+            if self.status is Status.TAGGED:
+                return n, 0
+            if self.status in (Status.CAUGHT, Status.TIME_UP):
+                return 0, n
+            return 0, 0
         caught = sum(r.caught for r in self.runners)
         return len(self.runners) - caught, caught
 
@@ -1234,6 +1428,9 @@ class LiveGame:
         jail_pos, jail_name = world.jail_spot()
         d = me.traveller if me is not None else None
         return {
+            "mode": self.cfg.mode,
+            "tags": self._tags_view(pid),
+            "ping_every_s": self.cfg.ping_s,
             "t": round(t, 1),
             "clock": format_hms(int(t)),
             "remaining_s": round(self.cfg.end_seconds - t),
@@ -1364,7 +1561,91 @@ class LiveGame:
                 "money": p.money,
                 "deliveries": me.deliveries if me is not None else 0,
             },
-            "events": [{"kind": e.kind, "text": e.text} for e in self.drain_events(pid)],
+            "events": [
+                {"kind": e.kind, "text": e.text, **(e.data or {})} for e in self.drain_events(pid)
+            ],
+        }
+
+    def _tags_view(self, pid: str) -> dict[str, Any] | None:
+        """The ``tags`` block of the snapshot (``None`` in classic). Hunters see a spot that
+        is being tagged as open, until the round is over."""
+        board = self.tags
+        if board is None:
+            return None
+        cfg, human = self.cfg, self.humans[pid]
+        me = human.runner
+        dodger_side = human.role is Role.DODGER
+        over = self.status is not Status.RUNNING
+        see_all = dodger_side or over
+        key = f"r{me.index}" if dodger_side and me is not None else f"p:{pid}"
+        pos = human.traveller.pos
+        spots: list[dict[str, Any]] = []
+        for s in board.spots:
+            state = s.state
+            hidden = state is SpotState.TAGGING and not see_all
+            active = state in (SpotState.TAGGING, SpotState.SCRUBBING) and not hidden
+            label = "open" if hidden else state.value
+            if (
+                label == "open"
+                and s.scrubbed_ago_s is not None
+                and s.scrubbed_ago_s < cfg.tag_scrubbed_real_s
+            ):
+                label = "scrubbed"
+            need = cfg.tag_hold_real_s if state is SpotState.TAGGING else cfg.tag_scrub_real_s
+            spots.append(
+                {
+                    "letter": s.letter,
+                    "name": s.name,
+                    "kind": s.kind,
+                    "near": s.near,
+                    "pos": self._latlon(s.pos),
+                    "state": label,
+                    "progress": round(min(s.progress_s / need, 1.0), 2) if active else None,
+                    "by": s.holder_name if active else None,
+                    "wet_left_s": (
+                        round(s.wet_left_s, 1)
+                        if state in (SpotState.WET, SpotState.SCRUBBING)
+                        else None
+                    ),
+                    "tagger": (
+                        s.tagger_name
+                        if state in (SpotState.WET, SpotState.SCRUBBING, SpotState.DRY)
+                        else None
+                    ),
+                    "distance_m": round(distance(pos, s.pos)),
+                }
+            )
+        here = None
+        trav = human.traveller
+        out = me is not None and me.caught
+        free = trav.ride is None and trav.held_until is None and trav.brewing_until is None
+        if not over and not out and free and (at := board.spot_at(pos)) is not None:
+            mine = at.holder == key
+            action = None
+            # A spot someone else on your team is working keeps its action (with no progress),
+            # so the client does not release your hold; the other team learns nothing.
+            if dodger_side:
+                if at.state in (SpotState.OPEN, SpotState.TAGGING):
+                    action = "tag"
+            elif at.state in (SpotState.WET, SpotState.SCRUBBING):
+                action = "scrub"
+            if action is not None:
+                need = cfg.tag_hold_real_s if action == "tag" else cfg.tag_scrub_real_s
+                here = {
+                    "spot": at.letter,
+                    "action": action,
+                    "progress": round(min(at.progress_s / need, 1.0), 2) if mine else None,
+                }
+        return {
+            "to_win": board.to_win,
+            "dried": board.dried,
+            "hold_s": cfg.tag_hold_real_s,
+            "wet_s": cfg.tag_wet_real_s,
+            "scrub_s": cfg.tag_scrub_real_s,
+            "radius_m": cfg.tag_radius_m,
+            "ping_every_s": cfg.ping_s,
+            "spots": spots,
+            "here": here,
         }
 
 
@@ -1426,7 +1707,7 @@ def world_view(world: World, cfg: LiveConfig) -> dict[str, Any]:
         "lines": lines,
         "tiles": {"url": cfg.tile_url, "glyphs": cfg.glyphs_url},
         "time_scale": cfg.time_scale,
-        "ping_every_s": cfg.ping_every_s,
+        "ping_every_s": cfg.ping_s,
         "sight_radius_m": cfg.sight_radius_m,
         "see_radius_m": cfg.see_radius_m,
         "catch_radius_m": cfg.catch_radius_m,

@@ -287,6 +287,54 @@ class LiveConfig(_Frozen):
     regulation_rounds: int = Field(default=6, ge=2)
     #: The human's side in the first round.
     start_role: Literal["dodger", "hunter"] = "dodger"
+    #: Rules of rounds and rooms that do not ask for a mode: "classic" is survival until the
+    #: clock runs out, "tags" is the objective mode (see ``live/tags.py``). All ``tag_*``
+    #: settings are read in Tags mode only, so tuning them never moves classic numbers.
+    mode: Literal["classic", "tags"] = "classic"
+    #: Spots per round, lettered A, B, C...
+    tag_spots: int = Field(default=4, ge=2, le=6)
+    #: Dried tags that win the round for the Dodgers.
+    tags_to_win: int = Field(default=2, ge=1)
+    #: A spot is at most this far (straight line) from a boarding station.
+    tag_station_m: float = Field(default=500.0, gt=0)
+    #: Wanted distance between any two spots (relaxed when impossible).
+    tag_min_gap_m: float = Field(default=600.0, ge=0)
+    #: The spots lie within this distance of a random centre station (widened when too few
+    #: candidates); the Dodgers start about this far from the centre.
+    tag_area_m: float = Field(default=500.0, gt=0)
+    #: Stand this close to a spot to tag or scrub it.
+    tag_radius_m: float = Field(default=30.0, gt=0)
+    #: Real seconds of holding still to tag a spot.
+    tag_hold_real_s: float = Field(default=3.0, gt=0)
+    #: Real seconds a tag stays wet before it dries.
+    tag_wet_real_s: float = Field(default=15.0, gt=0)
+    #: Real seconds of holding still to scrub a wet tag.
+    tag_scrub_real_s: float = Field(default=3.0, gt=0)
+    #: A scrubbed spot shows as "scrubbed" this long (display only, real seconds).
+    tag_scrubbed_real_s: float = Field(default=5.0, gt=0)
+    #: Round length in real seconds (1350 timetable seconds at 9x).
+    tag_round_real_s: float = Field(default=150.0, gt=0)
+    #: Real seconds of plan phase before a Tags round (replaces ``freeze_s``).
+    tag_plan_real_s: float = Field(default=8.0, ge=0)
+    #: Every hunter starts at least this many RAPTOR minutes from the Dodgers.
+    tag_start_gap_min: int = Field(default=4, ge=0)
+    #: Hunters = Dodgers + this (classic keeps ``hunter_extra``).
+    tag_hunter_extra: int = Field(default=0, ge=0)
+    #: The hunters learn the Dodgers' positions this often (timetable seconds).
+    tag_ping_every_s: int = Field(default=600, gt=0)
+    #: Bot hunters guard a spot from this far away (balance lever).
+    tag_guard_m: float = Field(default=40.0, gt=0)
+    #: Round pay (forints) for every member of the winning team.
+    tag_win_ft: int = Field(default=1500, ge=0)
+    #: Round pay after a first loss in a row, plus ``tag_loss_step_ft`` per further loss
+    #: in a row, capped at ``tag_loss_max_ft``.
+    tag_loss_ft: int = Field(default=900, ge=0)
+    tag_loss_step_ft: int = Field(default=300, ge=0)
+    tag_loss_max_ft: int = Field(default=1800, ge=0)
+    #: Bonus to the Dodger who finished a tag (per finished tag).
+    tag_bonus_ft: int = Field(default=300, ge=0)
+    #: Carried money is capped here.
+    tag_money_max_ft: int = Field(default=6000, ge=0)
     #: Fixed seed for reproducible matches; ``None`` picks a new one per match.
     seed: int | None = None
     #: TileJSON of OpenMapTiles-schema vector tiles (the client styles them and builds the
@@ -313,7 +361,13 @@ class LiveConfig(_Frozen):
         return parse_hms(self.start_time)
 
     @property
+    def tags_mode(self) -> bool:
+        return self.mode == "tags"
+
+    @property
     def end_seconds(self) -> int:
+        if self.tags_mode:
+            return self.start_seconds + round(self.tag_round_real_s * self.time_scale)
         return self.start_seconds + self.duration_minutes * 60
 
     @property
@@ -321,9 +375,29 @@ class LiveConfig(_Frozen):
         return self.walk_speed_kmh / 3.6
 
     @property
+    def extra_hunters(self) -> int:
+        """How many more hunters than Dodgers: ``tag_hunter_extra`` in Tags mode."""
+        return self.tag_hunter_extra if self.tags_mode else self.hunter_extra
+
+    @property
     def n_hunters(self) -> int:
-        """Bounty Hunters per round: one Dodger (for now) plus ``hunter_extra``."""
-        return 1 + self.hunter_extra
+        """Bounty Hunters per round: one Dodger (for now) plus ``extra_hunters``."""
+        return 1 + self.extra_hunters
+
+    @property
+    def ping_s(self) -> int:
+        """Timetable seconds between the hunters' pings."""
+        return self.tag_ping_every_s if self.tags_mode else self.ping_every_s
+
+    @property
+    def start_freeze_s(self) -> float:
+        """Real seconds before a round during which nobody can move."""
+        return self.tag_plan_real_s if self.tags_mode else self.freeze_s
+
+    @property
+    def start_gap_min(self) -> int:
+        """Minutes of travel between every hunter and the Dodgers at the start."""
+        return self.tag_start_gap_min if self.tags_mode else self.min_start_distance_min
 
     @property
     def coffee_speed_mps(self) -> float:

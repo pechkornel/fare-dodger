@@ -74,7 +74,10 @@ def test_live_toml_matches_code_defaults() -> None:
     live = live_config(LIVE_TOML)
     # The server plays rounds around the clock; the code default (and the tests) keep 08:00.
     assert "01:00" in live.start_times and live.start_jitter_minutes > 0
-    assert live.model_copy(update={"start_times": (), "start_jitter_minutes": 0}) == LiveConfig()
+    # The server defaults to Tags; the code default (and the tests) stay classic.
+    assert live.mode == "tags" and LiveConfig().mode == "classic"
+    reset = {"start_times": (), "start_jitter_minutes": 0, "mode": "classic"}
+    assert live.model_copy(update=reset) == LiveConfig()
 
 
 def test_vehicle_moves_between_stops(world: World) -> None:

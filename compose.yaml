@@ -1,4 +1,5 @@
-# Fare Dodger on a home server: `docker compose up -d` (the game on port 8001), plus
+# Fare Dodger on a home server: `docker compose up -d` (the game on 127.0.0.1:8001 by default;
+# set GAME_BIND=0.0.0.0 in .env for the LAN), plus
 # `docker compose --profile tunnel up -d` to publish it through a Cloudflare Tunnel.
 # Settings come from .env (see .env.example).
 name: fare-dodger
@@ -10,18 +11,20 @@ services:
     # Runs as your user so ./data stays yours (set PUID/PGID in .env; `id -u`, `id -g`).
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
-      - "${GAME_BIND:-0.0.0.0}:8001:8001"
+      - "${GAME_BIND:-127.0.0.1}:8001:8001"
     volumes:
       - ./data:/app/data
     environment:
       FARE_DODGER_MAX_MATCHES: ${FARE_DODGER_MAX_MATCHES:-20}
       FARE_DODGER_MAX_MATCHES_PER_IP: ${FARE_DODGER_MAX_MATCHES_PER_IP:-2}
       FARE_DODGER_IDLE_S: ${FARE_DODGER_IDLE_S:-120}
-      # Empty means the code default (60 s, 120 s, loopback and private ranges); the proxies
-      # setting also takes "none" to trust nobody.
+      # Empty means the code default (60 s, 120 s).
       FARE_DODGER_RESUME_S: ${FARE_DODGER_RESUME_S:-}
       FARE_DODGER_RESUME_SOLO_S: ${FARE_DODGER_RESUME_SOLO_S:-}
-      FARE_DODGER_TRUSTED_PROXIES: ${FARE_DODGER_TRUSTED_PROXIES:-}
+      # Only the tunnel container may set CF-Connecting-IP. Other peers (the host through the
+      # published port arrives from the Docker gateway, a private address) count by their own
+      # address. "none" trusts nobody; empty means the code default (all private ranges).
+      FARE_DODGER_TRUSTED_PROXIES: ${FARE_DODGER_TRUSTED_PROXIES:-${TUNNEL_IP:-10.213.77.10}}
       # The admin page (/admin) is on when this is set; the updater passes the running commit.
       FARE_DODGER_ADMIN_TOKEN: ${FARE_DODGER_ADMIN_TOKEN:-}
       FARE_DODGER_COMMIT: ${FARE_DODGER_COMMIT:-}
@@ -45,3 +48,14 @@ services:
     restart: unless-stopped
     mem_limit: 256m
     profiles: ["tunnel"]
+    networks:
+      default:
+        # A fixed address, so the game can trust the CF-Connecting-IP header from it alone.
+        ipv4_address: ${TUNNEL_IP:-10.213.77.10}
+
+networks:
+  default:
+    ipam:
+      config:
+        # Change GAME_SUBNET and TUNNEL_IP in .env if this clashes with another network.
+        - subnet: ${GAME_SUBNET:-10.213.77.0/24}

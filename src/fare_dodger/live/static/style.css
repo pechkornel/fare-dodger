@@ -289,6 +289,35 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
   border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); font-size: 20px;
   font-weight: 700; }
 
+/* --- Tags: plan banner, spot markers, status line and hint ----------------------------- */
+#countdown.plan { inset: 110px auto auto 50%; transform: translateX(-50%); background: none;
+  display: flex; flex-direction: column; align-items: center; place-content: unset; }
+#countdown.plan[hidden] { display: none; }
+#countdown.plan .number { font-size: 44px; -webkit-text-stroke: 3px var(--ink);
+  text-shadow: 3px 3px 0 var(--ink); }
+#countdown.plan .what { margin-top: 4px; font-size: 14px; padding: 4px 12px; white-space: nowrap; }
+#result-bank { margin: 6px 0; font-size: 20px; font-weight: 700; }
+#result-bank[hidden] { display: none; }
+#tag-line { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); z-index: 1000;
+  padding: 3px 14px; font-weight: 700; font-size: 15px; white-space: pre;
+  font-variant-numeric: tabular-nums; min-width: 300px; text-align: center; }
+#tag-line[hidden], #tag-hint[hidden] { display: none; }
+#tag-hint { position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%);
+  z-index: 1000; padding: 6px 16px; font-weight: 700; font-size: 16px; background: var(--sun); }
+/* A pin (rotated drop) in the spot's state colours; the tip marks the place. The shape is a
+   pseudo element because MapLibre moves the marker element itself with transform. */
+.tag-spot { position: relative; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; width: 46px; height: 46px; padding-bottom: 8px; line-height: 1;
+  --fill: #ff2d95; --ring: #a10057; isolation: isolate; }
+.tag-spot::before { content: ""; position: absolute; inset: 3px 3px 9px; z-index: -1;
+  border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--fill);
+  border: 4px solid var(--ring); box-shadow: 2px 2px 0 var(--ink); }
+.tag-spot b { font-size: 18px; }
+.tag-spot i { font-style: normal; font-size: 14px; }
+.tag-spot.pulse::before { animation: spotpulse 0.7s ease-in-out infinite; }
+@keyframes spotpulse { 0%, 100% { transform: rotate(-45deg) scale(1); }
+  50% { transform: rotate(-45deg) scale(1.12); } }
+
 /* --- minimap ---------------------------------------------------------------------- */
 #minimap { position: absolute; top: 12px; right: 12px; z-index: 1000; width: 220px;
   height: 220px; padding: 0; background: var(--paper); }
@@ -303,7 +332,8 @@ body.touch #fps { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
   border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink);
   animation: bump 1.2s ease-in-out infinite; }
 .edge-arrow .arrow i { font-style: normal; display: block; line-height: 1; }
-.edge-arrow .goal-dist, #ping-dist, #goal-dist { padding: 1px 8px; border: 2px solid var(--ink); border-radius: 999px;
+.edge-arrow.spot .arrow { background: #ffd84a; color: var(--ink); }
+.edge-arrow .goal-dist, #ping-dist, #goal-dist, #spot-dist { white-space: nowrap; padding: 1px 8px; border: 2px solid var(--ink); border-radius: 999px;
   background: #fff; font-size: 13px; font-weight: 700; }
 
 /* --- get on / get off switch ---------------------------------------------------------- */
@@ -491,6 +521,18 @@ body.touch.playing .ctx-btn:not([hidden]) { display: flex; }
 }
 .ctx-btn.ticket { right: calc(12px + env(safe-area-inset-right, 0px)); background: #d0ebff; }
 .ctx-btn.coffee { right: calc(76px + env(safe-area-inset-right, 0px)); background: #ffe8cc; }
+/* Tags hold button: a third slot, with a progress ring (--prog 0..100) around it. */
+.ctx-btn.tag { right: calc(140px + env(safe-area-inset-right, 0px)); touch-action: none;
+  --prog: 0; background: #ffd84a; }
+.ctx-btn.tag.held { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink);
+  background: #ffc700; }
+.ctx-btn.tag::after {
+  content: ""; position: absolute; inset: -8px; border-radius: 21px; pointer-events: none;
+  background: conic-gradient(var(--ink) calc(var(--prog) * 1%), rgba(43, 33, 24, 0.22) 0);
+  -webkit-mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box;
+  mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box;
+  padding: 4px;
+}
 .ctx-icon { font-size: 22px; line-height: 1.1; pointer-events: none; }
 .ctx-price { font-size: 12px; font-weight: 700; line-height: 1.1; pointer-events: none; }
 /* Follow me: thumb sized, above the joystick zone and above the departures sheet. */
@@ -667,6 +709,22 @@ body.touch .toast { padding: 6px 10px; font-size: 14px; border-radius: 14px;
 body.touch #reconnect { top: calc(var(--strip-bottom) + 8px); left: calc(52px + var(--sal));
   transform: none; font-size: 15px; padding: 6px 14px; }
 
+/* Tags on a phone: the status line sits in the feed's band (the feed moves down one row), the
+   button label replaces the hint, and the plan banner floats over the middle of the map. */
+body.touch.tags #tag-line { top: calc(var(--strip-bottom) + 8px); left: calc(52px + var(--sal));
+  transform: none; font-size: 13px; padding: 3px 10px; white-space: nowrap; overflow: hidden;
+  min-width: 0; text-align: left;
+  text-overflow: ellipsis; max-width: calc(100vw - 52px - 128px - var(--sal) - var(--sar)); }
+body.touch.tags #feed { top: calc(var(--strip-bottom) + 44px); }
+body.touch #tag-hint { display: none; }
+body.touch #countdown.plan { inset: calc(var(--strip-bottom) + 44px) auto auto calc(12px + var(--sal));
+  transform: none; flex-direction: row; align-items: flex-start; gap: 8px;
+  width: calc(100vw - 150px - var(--sal) - var(--sar)); }
+body.touch #countdown.plan .number { font-size: 40px; -webkit-text-stroke: 3px var(--ink);
+  text-shadow: 3px 3px 0 var(--ink); }
+body.touch #countdown.plan .what { white-space: normal; text-align: left; font-size: 12px;
+  margin-top: 0; max-width: none; }
+
 /* Banners fit 390 px. */
 body.touch #burst-text { font-size: 30px; padding: 56px 58px; max-width: calc(100vw - 24px); }
 body.touch #burst.caught #burst-text { font-size: 24px; }
@@ -679,7 +737,8 @@ body.touch #jail-banner .where { font-size: 14px; }
 body.touch #countdown .number { font-size: 96px; -webkit-text-stroke: 4px var(--ink);
   text-shadow: 6px 6px 0 var(--ink); }
 body.touch #countdown .what { max-width: calc(100vw - 32px); font-size: 16px; text-align: center; }
-body.touch .edge-arrow #goal-dist, body.touch .edge-arrow #ping-dist { font-size: 14px; }
+body.touch .edge-arrow #goal-dist, body.touch .edge-arrow #ping-dist,
+body.touch .edge-arrow #spot-dist { font-size: 14px; }
 
 /* Help card (the "?" button). */
 body.touch.playing .help-card:not([hidden]) { position: fixed; inset: 0; z-index: 2100;
@@ -748,6 +807,11 @@ body.touch .big-emoji { font-size: 52px; }
     -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   /* One message at a time: the screen is short and the player is just below. */
   body.touch #feed .toast ~ .toast { display: none; }
+  body.touch.tags #tag-line { top: calc(var(--sat) + 66px); left: calc(352px + var(--sal));
+    max-width: calc(100vw - 352px - 320px - var(--sal) - var(--sar)); }
+  body.touch.tags #feed { top: calc(var(--sat) + 102px); }
+  body.touch #countdown.plan { inset: calc(var(--sat) + 102px) auto auto 50%;
+    transform: translateX(-50%); width: auto; max-width: 40vw; }
   body.touch #minimap, .mini-icon { right: auto; left: calc(12px + var(--sal)); }
   body.touch .maplibregl-ctrl-bottom-right { left: calc(132px + var(--sal)); }
   /* Sheet: a column on the right, above sprint and the ride toggle. */
@@ -763,6 +827,7 @@ body.touch .big-emoji { font-size: 52px; }
   .ctx-btn { bottom: calc(24px + var(--sab)); }
   .ctx-btn.ticket { right: calc(216px + var(--sar)); }
   .ctx-btn.coffee { right: calc(280px + var(--sar)); }
+  .ctx-btn.tag { right: calc(344px + var(--sar)); }
   .joy-zone { width: 40vw; height: 40dvh; }
   body.touch.has-sheet .joy-zone { height: 40dvh; }
   body.touch #follow { bottom: calc(20px + var(--sab)); }

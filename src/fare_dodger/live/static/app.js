@@ -4,6 +4,8 @@ import { toonStyle } from "./toon-style.js";
 import { MAX_PITCH, SWITCH_ZOOM, ToyTown, pitchForZoom } from "./world3d.js";
 import { play, toggleMute, unlock } from "./sound.js";
 import { feedRules, trimFeed } from "./feed.js";
+import { arrowTarget, bankText, holdChanged, holdHint, normalizeMode, pingEvery, planText,
+  roundStarted, spotStyle, spreadPoints, statusText } from "./tags-core.js";
 
 const KEYMAP = {
   KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
@@ -173,7 +175,8 @@ function showLobby(lobby) {
   $("menu").hidden = true;
   $("lobby").hidden = false;
   $("lobby-code").textContent = lobby.code;
-  $("lobby-size").textContent = `${lobby.size}v${lobby.size} · best of ${lobby.rounds}`;
+  $("lobby-size").textContent = `${lobby.size}v${lobby.size} · best of ${lobby.rounds}` +
+    (lobby.mode ? ` · ${lobby.mode === "tags" ? "Tags" : "Classic"}` : "");
   lobby.teams.forEach((team, t) => {
     const rows = team.players.map((name) => `<div>👤 ${esc(name)}</div>`)
       .concat(Array.from({ length: team.bots }, () => '<div class="bot">🤖 bot</div>'));
@@ -221,6 +224,8 @@ function goToMenu() {
   dropConnection();
   clearSession();
   for (const k of Object.keys(keys)) keys[k] = false;
+  holding = false;
+  holdRound = null;
   $("lobby").hidden = true;
   $("replaced").hidden = true;
   showMenu();
@@ -549,6 +554,7 @@ function clearDynamic() {
   for (const m of parcels.markers) m.remove();
   parcels.markers = [];
   if (parcels.goal) { parcels.goal.remove(); parcels.goal = null; }
+  clearTags();
 }
 
 // --- connection: connect, resume after a drop, watchdog -------------------------------------
@@ -651,6 +657,7 @@ function openSocket(hello) {
       if (typeof msg.grace_s === "number") giveUpMs = msg.grace_s * 1000 + GIVE_UP_MARGIN_MS;
       if (reconnect.on) {
         stopReconnect();
+        holding = false; // the server released the hold with the old socket
         sendKeys(); // the server cleared our keys while we were away: say what is held now
       }
     } else if (msg.type === "error" || msg.type === "closed") {
@@ -854,7 +861,8 @@ function render(s) {
       play("caught");
     } else if (e.kind === "end" && s.player.state === "caught") {
       burst("bad", "CAUGHT! 🚨", 2600);
-    } else if (e.kind === "end" && s.role === "dodger" && s.status === "escaped") {
+    } else if (e.kind === "end" && s.role === "dodger" &&
+        (s.status === "escaped" || s.status === "tagged")) {
       play("escape");
     } else if (e.kind === "board") play("board");
     else if (e.kind === "alight") play("alight");
@@ -885,6 +893,7 @@ function render(s) {
   drawMinimap(s);
   renderPingArrow(s);
   renderParcels(s);
+  renderTags(s, match.round);
   renderJail(s.jail);
   cam.target = s.player.pos;
   if (match.round_over && shownRound !== match.round) showResult(s, match);
@@ -978,6 +987,85 @@ function clearFlatMarkers() {
   if (markers.player) { markers.player.remove(); markers.player = null; }
 }
 
+// --- Tags: spot markers, status line, hint and the hold key (Q) ----------------------------
+
+const tagMarkers = new Map();   // letter -> maplibre marker
+let tagsMode = false;           // the round being shown is Tags (Q is only active then)
+let holding = false;            // Q is down
+let prevHere = null;            // tags.here of the previous snapshot
+let holdRound = null;           // round the hold state belongs to
+
+function clearTags() {
+  for (const m of tagMarkers.values()) m.remove();
+  tagMarkers.clear();
+}
+
+// Q down or up. Only sent when it changes (key repeat is ignored).
+function setHold(on) {
+  if (on === holding) return;
+  if (on && !tagsMode) return;
+  holding = on;
+  send({ type: "hold", on });
+}
+
+function renderTags(s, round) {
+  if (roundStarted(holdRound, round)) {
+    // A new round is a new game on the server with no hold: start from "not holding" so a
+    // Q still held down is sent again by its key repeat.
+    holding = false;
+    prevHere = null;
+  }
+  holdRound = round ?? holdRound;
+  tagsMode = s.mode === "tags" && !!s.tags;
+  const tags = tagsMode ? s.tags : null;
+  $("help-tag").hidden = !tagsMode;
+  document.body.classList.toggle("tags", tagsMode);   // phone layout rules (style.css)
+  $("tag-line").hidden = !tags;
+  if (!tags) {
+    clearTags();
+    $("tag-hint").hidden = true;
+    if (holding) holding = false;
+    prevHere = null;
+    return;
+  }
+  // The spot went away under a held key: let go (the server stopped it as well).
+  if (holdChanged(prevHere, tags.here, holding)) setHold(false);
+  prevHere = tags.here;
+  $("tag-line").textContent = statusText(tags);
+  const hint = s.status === "running" ? holdHint(tags, s.role, document.body.classList.contains("touch")) : null;
+  $("tag-hint").hidden = !hint;
+  if (hint) $("tag-hint").textContent = hint;
+  const seen = new Set();
+  for (const spot of tags.spots) {
+    seen.add(spot.letter);
+    const st = spotStyle(spot);
+    let m = tagMarkers.get(spot.letter);
+    if (!m) {
+      const el = document.createElement("div");
+      el.className = "tag-spot";
+      m = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat(lngLat(spot.pos)).addTo(map);
+      tagMarkers.set(spot.letter, m);
+    }
+    const el = m.getElement();
+    const key = `${spot.state}|${st.icon}`;
+    if (el.dataset.key !== key) {
+      el.dataset.key = key;
+      el.style.setProperty("--fill", st.fill);
+      el.style.setProperty("--ring", st.ring);
+      el.style.color = spot.state === "dry" || spot.state === "open" ? "#fff" : INK;
+      el.classList.toggle("pulse", st.pulse);
+      // An open spot is just its letter; the other states add a readable icon.
+      el.innerHTML = `<b>${esc(spot.letter)}</b>` +
+        (spot.state === "open" ? "" : `<i>${esc(st.icon)}</i>`);
+    }
+    el.title = `${spot.letter}: ${spot.name} (near ${spot.near})`;
+    showIfOnScreen(m, spot.pos);
+  }
+  for (const [letter, m] of tagMarkers) {
+    if (!seen.has(letter)) { m.remove(); tagMarkers.delete(letter); }
+  }
+}
+
 // Sight circles of the Bounty Hunters on foot and the last radar pings, drawn on the ground.
 // In the toy town the sight circles are discs in the 3D layer; here the GeoJSON source (which
 // MapLibre re-processes on every update) changes only when what it shows does, and with
@@ -989,7 +1077,7 @@ function renderGround(s, toy) {
   // A Dodger sees the Bounty Hunters (and so their circles) only zoomed in close.
   const sight = toy ? [] : s.hunters.filter((h) => !h.riding && s.role === "hunter");
   const pings = (s.pings || []).map((ping) => ({ pos: ping.pos,
-    fade: Math.round(Math.max(0.15, 1 - ping.age_s / world.ping_every_s) * 20) / 20 }));
+    fade: Math.round(Math.max(0.15, 1 - ping.age_s / pingEvery(s, world)) * 20) / 20 }));
   const key = JSON.stringify([sight.map((h) => h.pos), pings]);
   const now = performance.now();
   if (key === groundKey || (sight.length && now - groundAt < 1000 / GROUND_HZ)) return;
@@ -1061,7 +1149,7 @@ function renderHud(s) {
   // (The word sits in a span so the phone's HUD strip can show the emoji alone.)
   $("radar-label").innerHTML = hunter
     ? '📡<span class="rl"> next report</span>' : '🤠<span class="rl"> radar</span>';
-  const frac = 1 - s.next_ping_s / world.ping_every_s;
+  const frac = 1 - s.next_ping_s / pingEvery(s, world);
   $("ping-bar").style.width = `${Math.min(100, Math.max(0, frac * 100))}%`;
   $("ping-in").textContent = mmss(s.next_ping_s / world.time_scale);
   if (hunter) {
@@ -1145,6 +1233,7 @@ function renderHud(s) {
     ticket: s.stop && s.wallet && s.status === "running" ? world.ticket_price_ft : null,
     coffee: coffee.cafe && coffee.brewing_s == null && s.status === "running"
       ? world.coffee_price_ft : null,
+    tag: s.tags?.here ?? null,  // the hold button (touch.js, task 12)
   });
   shownDepartures = s.stop ? s.stop.departures : [];
   if (!s.stop) { $("stop").innerHTML = cafe; return; }
@@ -1354,6 +1443,9 @@ function showResult(s, m) {
     ? `${s.clock} · ${s.stats.rides} rides · ${s.stats.tickets_bought} tickets · ` +
       `${s.stats.fines} fines · walked ${s.stats.walked_m} m`
     : `${s.clock} · ${s.stats.rides} rides · walked ${s.stats.walked_m} m`;
+  const bank = bankText(m.money);
+  $("result-bank").textContent = bank;
+  $("result-bank").hidden = !bank;
   $("history").innerHTML = m.history
     .map((r) => `<span class="dot ${r.won ? "won" : r.you === r.them ? "" : "lost"}" ` +
       `title="${ROLE_LABEL[r.role]} · ${r.you}:${r.them}">` +
@@ -1406,6 +1498,7 @@ window.addEventListener("keydown", (ev) => {
   }
   else if (ev.code === "KeyT") send({ type: "ticket" });
   else if (ev.code === "KeyC") send({ type: "coffee" });
+  else if (ev.code === "KeyQ" && tagsMode) setHold(true);
   else if (ev.code === "KeyF") setFollow(true);
   else if (ev.code === "KeyN" && map) { map.setBearing(0); sendKeys(); }
   else if (ev.code === "Equal" || ev.code === "NumpadAdd") zoomBy(1);
@@ -1418,11 +1511,13 @@ window.addEventListener("pointerdown", unlock);
 window.addEventListener("keyup", (ev) => {
   const dir = KEYMAP[ev.code];
   if (dir && keys[dir]) { keys[dir] = false; sendKeys(); }
+  if (ev.code === "KeyQ") setHold(false);
 });
 
 window.addEventListener("blur", () => {
   for (const k of Object.keys(keys)) keys[k] = false;
   sendKeys();
+  setHold(false);
 });
 
 // The stop panel is redrawn every snapshot, so a click (down and up on one element) can miss.
@@ -1461,6 +1556,21 @@ for (const button of document.querySelectorAll("#match-length [data-rounds]")) {
   button.addEventListener("click", () => pickRounds(Number(button.dataset.rounds)));
 }
 pickRounds(rounds);
+// Mode (Tags or Classic): remembered, sent as `mode` in create and solo.
+const MODE_KEY = "fare-dodger-mode";
+let gameMode = "tags";
+try { gameMode = normalizeMode(localStorage.getItem(MODE_KEY)); } catch { /* */ }
+function pickMode(m) {
+  gameMode = normalizeMode(m);
+  for (const b of document.querySelectorAll("#mode-row [data-mode]")) {
+    b.classList.toggle("chosen", b.dataset.mode === gameMode);
+  }
+  try { localStorage.setItem(MODE_KEY, gameMode); } catch { /* */ }
+}
+for (const button of document.querySelectorAll("#mode-row [data-mode]")) {
+  button.addEventListener("click", () => pickMode(button.dataset.mode));
+}
+pickMode(gameMode);
 // Detail (low or high): remembered; switching reloads the page, as the map is made once.
 for (const b of document.querySelectorAll("#detail [data-detail]")) {
   b.classList.toggle("chosen", b.dataset.detail === detail);
@@ -1496,10 +1606,11 @@ if (new URLSearchParams(location.search).get("fps") === "1") {
   requestAnimationFrame(tick);
 }
 $("play-solo").addEventListener("click", () =>
-  openGame({ type: "solo", rounds, name: playerName() }));
+  openGame({ type: "solo", rounds, mode: gameMode, name: playerName() }));
 for (const button of document.querySelectorAll("#menu [data-size]")) {
   button.addEventListener("click", () =>
-    openGame({ type: "create", size: Number(button.dataset.size), rounds, name: playerName() }));
+    openGame({ type: "create", size: Number(button.dataset.size), rounds, mode: gameMode,
+      name: playerName() }));
 }
 $("join").addEventListener("click", () => {
   const code = $("join-code").value.trim().toUpperCase();
@@ -1545,6 +1656,8 @@ function renderTimer(s, m) {
 
 function renderCountdown(s, m) {
   const left = s.freeze_s || 0;
+  // The plan class goes first: the early return below must not leave a stale banner style.
+  $("countdown").classList.toggle("plan", s.mode === "tags");
   $("countdown").hidden = left <= 0;
   if (left <= 0) return;
   const n = String(Math.ceil(left));
@@ -1555,8 +1668,10 @@ function renderCountdown(s, m) {
     void el.offsetWidth; // restart the pop
     el.style.animation = "";
   }
-  $("countdown-what").textContent =
-    `Round ${m.round} · you are the ${ROLE_LABEL[m.role]} · ${world.name}`;
+  // Tags: a small top banner (the map stays visible to plan on); classic: the full overlay.
+  $("countdown-what").textContent = s.mode === "tags"
+    ? planText(m.round, ROLE_LABEL[m.role], world.name, s.tags)
+    : `Round ${m.round} · you are the ${ROLE_LABEL[m.role]} · ${world.name}`;
 }
 
 // --- get on / get off switch (blue: riding or getting on, red: getting off) ----------------
@@ -1701,11 +1816,12 @@ function drawMinimap(s) {
   const c = mini.ctx;
   c.drawImage(mini.base, 0, 0);
   if (s.jail) miniDot(c, s.jail.pos, s.jail.busy ? "#e03131" : "#1971c2", 4.5, "#fff");
+  miniTags(c, s);
   if (s.role === "hunter") {
     for (const ping of s.pings || []) {
       // Where each Dodger was last reported: a circle that fades and grows with its age.
       const [x, y] = mini.project(ping.pos);
-      const fresh = Math.max(0, 1 - ping.age_s / world.ping_every_s);
+      const fresh = Math.max(0, 1 - ping.age_s / pingEvery(s, world));
       const r = Math.max(6 * mini.dpr, (60 + ping.age_s * 1.4) * mini.perMetre);
       c.beginPath();
       c.arc(x, y, r, 0, 2 * Math.PI);
@@ -1733,6 +1849,32 @@ function drawMinimap(s) {
   }
 }
 
+// Tags spots as lettered dots (both roles), in the colour of their state.
+function miniTags(c, s) {
+  if (s.mode !== "tags" || !s.tags) return;
+  const r = 8 * mini.dpr;
+  // Spots can lie close together on the small map: push the dots apart so every letter reads.
+  const placed = spreadPoints(
+    s.tags.spots.map((spot) => { const [x, y] = mini.project(spot.pos); return { x, y }; }),
+    2 * r + 2 * mini.dpr);
+  s.tags.spots.forEach((spot, i) => {
+    const st = spotStyle(spot);
+    const { x, y } = placed[i];
+    c.beginPath();
+    c.arc(x, y, r, 0, 2 * Math.PI);
+    c.fillStyle = st.fill;
+    c.fill();
+    c.lineWidth = 2.5 * mini.dpr;
+    c.strokeStyle = st.ring;
+    c.stroke();
+    c.font = `700 ${11 * mini.dpr}px Fredoka, sans-serif`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillStyle = spot.state === "dry" ? "#fff" : INK;
+    c.fillText(spot.letter, x, y + 0.5 * mini.dpr);
+  });
+}
+
 // --- arrow at the screen edge towards the latest report (Bounty Hunters) -------------------
 
 function metresBetween([lat1, lon1], [lat2, lon2]) {
@@ -1740,11 +1882,19 @@ function metresBetween([lat1, lon1], [lat2, lon2]) {
   return Math.hypot((lat2 - lat1) * 111320, (lon2 - lon1) * 111320 * k);
 }
 
+function fmtDist(m) {
+  return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+}
+
 function renderPingArrow(s) {
   const show = s.role === "hunter" && s.ping && s.status === "running";
   edgeArrow($("ping-arrow"), $("ping-pointer"), $("ping-dist"), show ? s.ping.pos : null, s);
   const goal = s.delivery && s.status === "running" ? s.delivery.pos : null;
   edgeArrow($("goal-arrow"), $("goal-pointer"), $("goal-dist"), goal, s);
+  // Tags: the nearest spot worth walking to (open for Dodgers, wet for hunters).
+  const spot = s.mode === "tags" && s.status === "running" ? arrowTarget(s.tags, s.role) : null;
+  edgeArrow($("spot-arrow"), $("spot-pointer"), $("spot-dist"), spot ? spot.pos : null, s,
+    spot ? `${spot.letter} · ${fmtDist(spot.distance_m ?? metresBetween(s.player.pos, spot.pos))}` : "");
 }
 
 // Zoomed in and tilted, a far point can lie beyond the horizon, where project() returns
@@ -1764,7 +1914,8 @@ function showIfOnScreen(marker, pos) {
 }
 
 // An arrow at the screen edge pointing at ``target`` (lat, lon) when it is off screen.
-function edgeArrow(el, pointer, label, target, s) {
+// `text` replaces the plain distance label (Tags: the spot letter and distance).
+function edgeArrow(el, pointer, label, target, s, text = "") {
   if (!target) { el.hidden = true; return; }
   const box = map.getContainer().getBoundingClientRect();
   // The frame the arrow runs along: clear of the top bar and the bottom controls.
@@ -1772,8 +1923,15 @@ function edgeArrow(el, pointer, label, target, s) {
   const pad = touch?.padding();
   const left = pad ? pad.left + 34 : 60;
   const right = box.width - (pad ? pad.right + 34 : 60);
-  const top = pad ? pad.top + 34 : 110;
-  const bottom = box.height - (pad ? pad.bottom + 34 : 120);
+  // Tags: the status line (and on a phone the toast row) sits under the top strip.
+  const tagRows = document.body.classList.contains("tags") ? 44 : 0;
+  const top = (pad ? pad.top + 34 : 110) + tagRows;
+  let bottom = box.height - (pad ? pad.bottom + 34 : 120);
+  if (tagRows && matchMedia("(orientation: portrait)").matches) {
+    // The padding is scaled down when the overlays are tall: keep the label above the sheet.
+    const sheet = parseFloat(document.body.style.getPropertyValue("--sheet-top")) || 0;
+    if (sheet > 0) bottom = Math.min(bottom, box.height - sheet - 48);
+  }
   // On screen? Zoomed in and tilted, a far point can lie beyond the horizon, where
   // project() returns nonsense; projecting back and comparing catches that.
   const p = map.project(lngLat(target));
@@ -1799,8 +1957,7 @@ function edgeArrow(el, pointer, label, target, s) {
   el.style.left = `${cx + sx * t}px`;
   el.style.top = `${cy + sy * t}px`;
   pointer.style.transform = `rotate(${Math.atan2(sy, sx)}rad)`;
-  const m = metresBetween(from, target);
-  label.textContent = m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+  label.textContent = text || fmtDist(metresBetween(from, target));
   el.hidden = false;
 }
 

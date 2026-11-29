@@ -1,0 +1,58 @@
+# Spree 6 for Tags (task 9, part 2): smaller areas with more hunter pressure, round 150 s.
+[base]
+mode = "tags"
+tag_round_real_s = 150.0
+
+[[variant]]
+name = "area400 extra0 ping360"
+tag_area_m = 400.0
+tag_hunter_extra = 0
+tag_ping_every_s = 360
+
+[[variant]]
+name = "area400 extra1 ping360"
+tag_area_m = 400.0
+tag_hunter_extra = 1
+tag_ping_every_s = 360
+
+[[variant]]
+name = "area400 extra1 ping180"
+tag_area_m = 400.0
+tag_hunter_extra = 1
+tag_ping_every_s = 180
+
+[[variant]]
+name = "area500 extra0 ping360"
+tag_area_m = 500.0
+tag_hunter_extra = 0
+tag_ping_every_s = 360
+
+[[variant]]
+name = "area500 extra1 ping360"
+tag_area_m = 500.0
+tag_hunter_extra = 1
+tag_ping_every_s = 360
+
+[[variant]]
+name = "area500 extra1 ping180"
+tag_area_m = 500.0
+tag_hunter_extra = 1
+tag_ping_every_s = 180
+
+[[variant]]
+name = "area700 extra0 ping360"
+tag_area_m = 700.0
+tag_hunter_extra = 0
+tag_ping_every_s = 360
+
+[[variant]]
+name = "area700 extra1 ping360"
+tag_area_m = 700.0
+tag_hunter_extra = 1
+tag_ping_every_s = 360
+
+[[variant]]
+name = "area700 extra1 ping180"
+tag_area_m = 700.0
+tag_hunter_extra = 1
+tag_ping_every_s = 180

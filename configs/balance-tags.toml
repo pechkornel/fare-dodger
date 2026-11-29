@@ -1,0 +1,21 @@
+# Rule variants for `fare-dodger balance --mode tags` (the Tags counterpart of balance.toml).
+#
+# `baseline` is configs/live.toml in Tags mode. Every value under [sweep] is a variant
+# changing that one rule from the baseline. All variants play the same rounds.
+# Target: the bot Dodger tags enough spots in 50% of rounds, and a Dodger who stands still
+# never wins (any still win is a rules bug and dominates the score).
+
+[base]
+mode = "tags"
+
+[sweep]
+# Hunters = Dodgers + this.
+tag_hunter_extra = [1, 3]
+# How often the hunters learn where the Dodger is (timetable s; 9 per real second).
+tag_ping_every_s = [120, 270]
+# How close a hunter must be to a spot to guard it (m).
+tag_guard_m = [40.0, 140.0]
+# Minimum distance between two spots (m).
+tag_min_gap_m = [400.0, 900.0]
+# Round length (real seconds).
+tag_round_real_s = [140.0, 170.0]
