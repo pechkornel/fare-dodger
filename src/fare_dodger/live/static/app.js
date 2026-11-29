@@ -10,6 +10,7 @@ import { bestAction } from "./action-core.js";
 import { ALERT_MS, alertFor, nextAlert, pickAlert } from "./alerts-core.js";
 import { trackerModel } from "./tracker-core.js";
 import { HOW_CARDS, defaultHowTab } from "./how-core.js";
+import { recapLayers, recapLine } from "./recap-core.js";
 import { arrowTargets, routeGeoJSON, routeLine } from "./route-core.js";
 
 const KEYMAP = {
@@ -941,6 +942,10 @@ function render(s) {
   }
   const alertsOn = s.mode === "tags" && !!s.tags;
   for (const e of s.events) {
+    if (e.kind === "recap" && e.recap) {
+      lastRecap = { round: match.round, recap: e.recap };
+      if (!$("overlay").hidden) drawRecap(s);
+    }
     if (e.text) toast(e.kind, e.text);
     // A Bounty Hunter's tag alert: the arrow to that spot flashes for 2 s.
     if (alertsOn && e.kind === "tag_done" && s.role === "hunter" && e.spot) {
@@ -1685,7 +1690,56 @@ function showResult(s, m) {
       `title="${ROLE_LABEL[r.role]} · ${r.you}:${r.them}">` +
       `${r.role === "dodger" ? "🏃" : "🤠"}</span>`)
     .join("");
+  drawRecap(s);
   $("overlay").hidden = false;
+}
+
+// The round-end recap (Tags only): trails, spots and tag marks on the minimap base.
+let lastRecap = null;   // { round, recap } from the "recap" event, kept for the result card
+
+function drawRecap(s) {
+  const canvas = $("recap");
+  const line = $("recap-line");
+  const data = lastRecap && match && lastRecap.round === match.round ? lastRecap.recap : null;
+  const show = !!data && s.mode === "tags" && !!s.tags && !!world && !!mini.ctx;
+  canvas.hidden = line.hidden = !show;
+  if (!show) return;
+  if (mini.district !== district) minimapBase();
+  canvas.width = canvas.height = mini.base.width;
+  const c = canvas.getContext("2d");
+  const d = mini.dpr;
+  c.drawImage(mini.base, 0, 0);
+  const layers = recapLayers(data, s.role, playerName() || "You");
+  c.lineCap = c.lineJoin = "round";
+  for (const t of layers.tracks) {
+    minimapPath(c, t.points);
+    c.lineWidth = t.width * d;
+    c.strokeStyle = t.color;
+    c.globalAlpha = t.mine ? 1 : 0.75;
+    c.stroke();
+  }
+  c.globalAlpha = 1;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  for (const sp of layers.spots) {
+    const [x, y] = mini.project(sp.pos);
+    c.beginPath();
+    c.arc(x, y, 7 * d, 0, 2 * Math.PI);
+    c.fillStyle = sp.state === "dry" ? "#8ce99a" : "#fff";
+    c.fill();
+    c.lineWidth = 2 * d;
+    c.strokeStyle = INK;
+    c.stroke();
+    c.font = `700 ${9 * d}px Fredoka, sans-serif`;
+    c.fillStyle = INK;
+    c.fillText(sp.letter, x, y + 0.5 * d);
+  }
+  c.font = `${13 * d}px sans-serif`;
+  for (const m of layers.marks) {
+    const [x, y] = mini.project(m.pos);
+    c.fillText(m.icon, x, y - 9 * d);
+  }
+  line.textContent = recapLine(data);
 }
 
 function nextRound() {

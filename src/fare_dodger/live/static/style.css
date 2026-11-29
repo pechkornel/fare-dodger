@@ -553,6 +553,11 @@ body.touch #action-btn kbd { display: none; }
   .how-card { flex: 0 0 78%; scroll-snap-align: center; }
   .how-tabs button { min-height: 44px; }
 }
+#recap { display: block; width: 200px; height: 200px; margin: 6px auto 2px; border: 3px solid var(--ink);
+  border-radius: 14px; }
+#recap[hidden], #recap-line[hidden] { display: none; }
+#recap-line { margin: 2px 0 6px; font-size: 14px; }
+body.touch #recap { width: 150px; height: 150px; margin-top: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::after { animation: none !important; transition: none !important; }
@@ -1003,6 +1008,7 @@ body.touch .big-emoji { font-size: 52px; }
   body.touch #overlay .card p { margin: 4px 0; }
   body.touch #overlay .card { padding-top: 10px; }
   body.touch #overlay #again, body.touch #overlay #to-menu { width: auto; min-width: 46%; }
+  body.touch #recap, body.touch #recap-line { display: none; }
 }
 
 /* --- Guided first round: the coach prompt ---------------------------------------------- */
