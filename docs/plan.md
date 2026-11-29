@@ -227,6 +227,10 @@ comes later; the first prototype uses one district on real map tiles. See ADR 00
   crossed on bridges (`feat/whole-city`, ADR 0015).
 - Next: playtest and tune (bot Dodger, prices, radii, sight through buildings), and keep
   polishing the graphics. Multiplayer is further away.
+- ✅ Tags mode: spots to tag and scrub in a compact area, tag money, bots, touch hold button,
+  `balance --mode tags`, and Tags as the default mode (`feat/tags`, ADR 0021). Balance is
+  below target: the bot Dodger side wins 37% against an aim of 50%; the owner picks the next
+  step (bot constants, `tags_to_win = 1`, or a longer round).
 
 ### Next (phase 1 follow-ups)
 1. Decide whether to adopt the suggested v1 rules (`reveal_modes = true`, `reveal_every = 2`)

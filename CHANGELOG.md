@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Live game: **Tags mode**. Four spots (A to D) lie in a compact area; Dodgers hold still
+  3 s near a spot to tag it, hunters scrub wet tags, and two dry tags win the round for the
+  Dodgers. The hunters win by catching everyone or when the 2:30 clock runs out. It has a
+  plan phase, tag money and a bonus for finishing a tag, bot Dodgers and hunters for it, a
+  hold button on touch, and a mode row in the menu (ADR 0021).
+- `fare-dodger balance --mode tags` runs the Tags variants (`configs/balance-tags.toml`).
+  The Dodger side wins 37% of bot rounds, below the 50% aim (see ADR 0021 for the options).
+
+### Changed
+- Live game: Tags is the default mode (`mode = "tags"` in `configs/live.toml` and in the
+  menu). Classic stays selectable, and the code default is still classic.
+
 ### Security
 - Deployment: `GAME_BIND` defaults to `127.0.0.1` in `compose.yaml` and `.env.example`, so
   the game is not published on the LAN by default. The tunnel does not need the host port.
